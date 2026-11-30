@@ -343,3 +343,21 @@ class TestSendUsesTranscript:
             resp = await cli.send("hi")
 
         assert resp.result == "plain stdout answer"
+
+    async def test_failed_cli_does_not_reuse_previous_transcript(
+        self, isolated_agy_state: Path
+    ) -> None:
+        cli = _make_cli()
+        _map_cwd(isolated_agy_state, cli._agy_workspace, "conv-1")
+        _write_transcript(isolated_agy_state, "conv-1", [{**_PLANNER, "content": "old answer"}])
+        proc = _make_oneshot_process(b"")
+        proc.returncode = 1
+
+        with patch(
+            "ductor_bot.cli.antigravity_provider.asyncio.create_subprocess_exec",
+            return_value=proc,
+        ):
+            resp = await cli.send("hi")
+
+        assert resp.is_error
+        assert resp.result != "old answer"
