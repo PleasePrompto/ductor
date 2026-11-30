@@ -235,13 +235,18 @@ class AntigravityCLI(BaseCLI):
         # bug antigravity-cli#76), so prefer agy's own transcript file, which
         # also yields the clean final answer without tool-call narration.
         # stdout is the fallback for environments/versions where it works.
-        transcript_answer = _read_transcript_answer(self._agy_workspace, env)
+        # Skip it when the CLI failed: the transcript then still holds the
+        # previous turn's answer, which would be shown as this turn's reply.
+        cli_failed = proc.returncode not in (None, 0)
+        transcript_answer = (
+            None if cli_failed else _read_transcript_answer(self._agy_workspace, env)
+        )
         if transcript_answer is not None:
             logger.debug("Antigravity answer read from transcript")
             result_text = transcript_answer
         else:
             result_text = parse_antigravity_json(stdout)
-        is_error = proc.returncode not in (None, 0)
+        is_error = cli_failed
 
         return CLIResponse(
             result=result_text,
