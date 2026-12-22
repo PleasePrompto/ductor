@@ -27,7 +27,10 @@ If Telegram rejects the caption, the same menu opens in a text message.
 turn. Use **Help** to view the grouped command reference, **Menu** to return,
 and **Close** to remove the keyboard. Existing commands remain available by
 typing them. The Telegram command picker omits shortcuts already in the menu
-except for `/help`.
+except for `/help`. **Files** opens `/files` (also available as `/showfiles`).
+Private main bot chats with an explicit operator also show **Skills** for
+[local skill discovery](skill_system.md) and **Claude account** when profiles
+are configured. These shortcuts also appear in the operator's `/help` list.
 
 `messenger/telegram/menu.py` handles `menu:` callbacks only for actions on the
 displayed bot keyboard. Selectors open in a separate message in the same topic.
@@ -38,7 +41,7 @@ buttons on earlier welcome messages still work.
 
 Bot-level handlers:
 
-- `/start`, `/menu`, `/help`, `/info`, `/showfiles`, `/stop`, `/stop_all`, `/restart`, `/new`, `/reset`, `/session`, `/sessions`, `/tasks`, `/agent_commands`
+- `/start`, `/menu`, `/help`, `/info`, `/files`, `/showfiles`, `/stop`, `/stop_all`, `/restart`, `/new`, `/reset`, `/session`, `/sessions`, `/tasks`, `/agent_commands`
 - main-agent only: `/agents`, `/agent_start`, `/agent_stop`, `/agent_restart`
 - hidden but supported: `/where`, `/leave` (not in Telegram command popup)
 

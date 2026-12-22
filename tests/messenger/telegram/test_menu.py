@@ -21,7 +21,12 @@ from ductor_bot.messenger.telegram.menu import (
 def test_menu_is_compact_and_keeps_commands_discoverable(language, monkeypatch):
     monkeypatch.setattr(i18n, "_store", TranslationStore(language))
     actions = set()
-    for keyboard in (menu_keyboard(), help_keyboard()):
+    for keyboard in (
+        menu_keyboard(),
+        menu_keyboard("private"),
+        menu_keyboard("account"),
+        help_keyboard(),
+    ):
         for row in keyboard.inline_keyboard:
             assert len(row) == 2
             for button in row:
@@ -36,6 +41,9 @@ def test_menu_is_compact_and_keeps_commands_discoverable(language, monkeypatch):
 
     reference = help_text()
     assert len(reference) <= CAPTION_LIMIT
+    assert len(help_text("account")) <= CAPTION_LIMIT
+    assert "/account" in help_text("account")
+    assert "/skills" in help_text("private")
     picker = [item.command for item in picker_commands()]
     assert picker[0] == "menu"
     assert {"stop", "interrupt", "help"} <= set(picker)

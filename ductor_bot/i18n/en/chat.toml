@@ -306,7 +306,19 @@ unknown_action = "Unknown action. Refreshed cron list."
 
 # -- Welcome (Telegram) -------------------------------------------------------
 
+[skills]
+help = "Browse local skills"
+available = "{count} local skills"
+local = "Select a group. Built-in CLI skills are not listed."
+copy = "Tap a command to copy it. Paste, add your request and send."
+manual = "Manual only"
+empty = "No local skills found."
+unknown = "Skill not found."
+
 [menu]
+skills = "Skills"
+account = "Claude account"
+info = "Info"
 home = "Menu"
 open = "Open menu"
 model = "Model"

@@ -306,7 +306,19 @@ unknown_action = "未知操作。已刷新定时任务列表。"
 
 # -- Welcome (Telegram) -------------------------------------------------------
 
+[skills]
+help = "浏览本地技能"
+available = "本地技能共 {count} 个"
+local = "选择一个分组。此处不显示 CLI 内置技能。"
+copy = "点按命令即可复制。粘贴后补充需求并发送。"
+manual = "仅限手动调用"
+empty = "未找到本地技能。"
+unknown = "未找到此技能。"
+
 [menu]
+skills = "技能"
+account = "Claude 账号"
+info = "关于"
 home = "菜单"
 open = "打开菜单"
 model = "模型"

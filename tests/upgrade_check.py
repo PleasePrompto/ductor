@@ -61,7 +61,7 @@ async def check_install(phase: str, expected: str) -> None:
     tools = paths.workspace / "tools" / "task_tools" / "_shared.py"
     assert "internal.token" in tools.read_text(encoding="utf-8")
     package = Path(ductor_bot.__file__).parent
-    assert (package / "messenger/telegram/ductor_images/welcome.png").is_file()
+    assert (package / "messenger/telegram/ductor_images/logo_text.png").is_file()
     assert (package / "_Dockerfile.sandbox").is_file()
 
 

@@ -688,6 +688,68 @@ async def test_group_media_failures_are_configurable_but_still_visible_in_dms(
     provider.assert_not_awaited()
 
 
+@pytest.mark.parametrize("api", [{"telegram_operator_ids": [42]}], indirect=True)
+async def test_skills_copy_and_preview_are_private_plain_text_without_execution(api, provider):
+    api.bot.config.skills.sync_enabled = False
+    root = api.bot._orch.paths.skills_dir
+    for i in range(7):
+        path = root / f"demo-{i}"
+        path.mkdir(parents=True)
+        (path / "SKILL.md").write_text(
+            f'---\nname: demo-{i}\ndescription: "<file:secret> **plain**"\n---\nPrivate body.'
+        )
+    await api.dispatch(_message(1, "/skills", chat=_GROUP))
+    assert not api.messages
+    await api.dispatch(_message(2, "/menu"))
+    await api.dispatch(_click(3, api.messages[-1], "menu:skills"))
+    panel = api.messages[-1]
+    await api.dispatch(_click(4, panel, "menu:skills:0:0"))
+    assert "<file:secret> **plain**" in panel["text"]
+    assert "Private body" not in panel["text"]
+    request = api.requests("editMessageText")[-1]
+    assert "parse_mode" not in request
+    assert json.loads(request["link_preview_options"])["is_disabled"]
+    button = panel["reply_markup"]["inline_keyboard"][0][0]
+    assert button["copy_text"] == {"text": "/demo-0 "}
+    assert "callback_data" not in button
+    await api.dispatch(_click(5, panel, "/demo-0"))
+    await api.dispatch(_click(6, panel, "menu:skills:0:1"))
+    assert "/demo-6" in panel["text"]
+    await api.dispatch(_message(7, "/skills demo-4"))
+    assert "/demo-4" in api.messages[-1]["text"]
+    await api.dispatch(_message(8, "/skills ../../private"))
+    assert "not found" in api.messages[-1]["text"]
+    provider.assert_not_awaited()
+
+
+@pytest.mark.parametrize("api", [{"telegram_operator_ids": [42]}], indirect=True)
+async def test_account_menu_visible_only_in_private_operator_chat(api, provider):
+    api.bot.config.claude_accounts = {"a": "test-a", "b": "test-b"}
+    api.bot.config.claude_account = "a"
+    await api.dispatch(_message(1, "/help", chat=_GROUP))
+    assert "/account" not in api.messages[-1]["text"]
+    assert "/skills" not in api.messages[-1]["text"]
+    await api.dispatch(_message(2, "/help"))
+    assert "/account" in api.messages[-1]["text"]
+    assert "/skills" in api.messages[-1]["text"]
+    await api.dispatch(_message(3, "/menu"))
+    await api.dispatch(_click(4, api.messages[-1], "menu:account"))
+    assert api.messages[-1]["reply_markup"]["inline_keyboard"][0][0]["text"] == "b"
+    assert api.bot.config.claude_account == "a"
+    provider.assert_not_awaited()
+
+
+async def test_skill_catalog_requires_explicit_operator_even_for_private_user(api, provider):
+    await api.dispatch(_message(1, "/skills"))
+    assert not api.calls
+    await api.dispatch(_message(2, "/menu"))
+    panel = api.messages[-1]
+    await api.dispatch(_click(3, panel, "menu:skills"))
+    assert "menu:skills" not in str(panel)
+    assert len(api.messages) == 1
+    provider.assert_not_awaited()
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="descriptor-based file management")
 @pytest.mark.parametrize("operation", ["pull", "push"])
 async def test_files_git_preview_requires_current_grant_and_one_use_confirmation(
