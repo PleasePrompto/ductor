@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import sys
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -476,6 +477,145 @@ async def test_group_maintenance_commands_and_forged_buttons_are_ignored(
     upgrade.assert_not_called()
     await api.dispatch(_click(9, panel, data))
     upgrade.assert_awaited_once_with(42, 4, data, thread_id=None)
+    provider.assert_not_awaited()
+
+
+def _file_button(message: dict, label: str) -> str:
+    return next(
+        b["callback_data"]
+        for row in message["reply_markup"]["inline_keyboard"]
+        for b in row
+        if b["text"].endswith(label)
+    )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="descriptor-based file management")
+async def test_files_confirms_one_operation_in_the_same_private_topic(api, provider, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    config = api.bot.config
+    config.telegram_operator_ids = [42]
+    config.file_management_enabled = True
+    config.project_roots = {"42:7": str(project)}
+    await api.dispatch(_message(3100, "/files", topic=7))
+    card = api.messages[-1]
+    assert card["text"] == str(project)
+    assert card["message_thread_id"] == 7
+    await api.dispatch(_click(3101, card, _file_button(card, "Manage")))
+    await api.dispatch(_click(3102, card, _file_button(card, "New folder")))
+    reply = _message(3103, "notes", topic=7)
+    reply["message"]["reply_to_message"] = card
+    await api.dispatch(reply)
+    assert not (project / "notes").exists()
+    confirm = _file_button(card, "Confirm")
+    assert len(confirm.encode()) < 64
+    assert "notes" not in confirm
+    await api.dispatch(_click(3104, {**card, "message_id": 8888}, confirm))
+    await api.dispatch(_click(3105, {**card, "message_thread_id": 8}, confirm))
+    assert not (project / "notes").exists()
+    await api.dispatch(_click(3106, card, confirm))
+    assert (project / "notes").is_dir()
+    edits = len(api.requests("editMessageText"))
+    await api.dispatch(_click(3107, card, confirm))
+    assert len(api.requests("editMessageText")) == edits
+    provider.assert_not_awaited()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="descriptor-based file management")
+async def test_files_stale_confirmation_never_removes_replacement(api, provider, tmp_path):
+    project = tmp_path / "root"
+    project.mkdir()
+    file = project / "old.txt"
+    file.write_text("before")
+    config = api.bot.config
+    config.telegram_operator_ids = [42]
+    config.file_management_enabled = True
+    config.project_roots = {"7": str(project)}
+    await api.dispatch(_message(3200, "/showfiles", topic=7))
+    card = api.messages[-1]
+    for number, label in enumerate(("Files", "old.txt", "Manage", "Move to trash"), 3201):
+        await api.dispatch(_click(number, card, _file_button(card, label)))
+    assert str(file) in card["text"]
+    file.write_text("replacement")
+    await api.dispatch(_click(3205, card, _file_button(card, "Confirm")))
+    assert file.read_text() == "replacement"
+    assert "Unavailable" in card["text"]
+    provider.assert_not_awaited()
+
+
+async def test_files_defaults_to_read_only_with_no_agent_request(api, provider):
+    await api.dispatch(_message(3300, "/files"))
+    card = api.messages[-1]
+    actions = [b["callback_data"] for row in card["reply_markup"]["inline_keyboard"] for b in row]
+    assert all(value.startswith("sf:") for value in actions)
+    await api.dispatch(_click(3301, card, "sf!../../secret"))
+    await api.dispatch(_click(3302, card, "fm:forged"))
+    provider.assert_not_awaited()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="descriptor-based file management")
+async def test_files_upload_checks_size_after_download_and_needs_confirmation(
+    api, provider, tmp_path, monkeypatch
+):
+    project = tmp_path / "project"
+    project.mkdir()
+    config = api.bot.config
+    config.telegram_operator_ids = [42]
+    config.file_management_enabled = True
+    config.project_roots = {"42:7": str(project)}
+    await api.dispatch(_message(3400, "/files", topic=7))
+    card = api.messages[-1]
+
+    def download(_file_id, *, destination, timeout):
+        assert timeout == 30
+        destination.write(b"content")
+
+    send = AsyncMock(side_effect=download)
+    monkeypatch.setattr(api.bot.bot_instance, "download", send)
+    for offset, size in enumerate([4, 7]):
+        if offset:
+            await api.dispatch(_message(3410, "/files", topic=7))
+            card = api.messages[-1]
+        number = 3401 + offset * 10
+        await api.dispatch(_click(number, card, _file_button(card, "Upload here")))
+        reply = _message(number + 1, "", topic=7)
+        reply["message"]["reply_to_message"] = {
+            k: v for k, v in card.items() if k != "reply_markup"
+        }
+        reply["message"]["document"] = {
+            "file_name": "report.txt",
+            "file_size": size,
+            "file_id": "f",
+            "file_unique_id": "u",
+        }
+        await api.dispatch(reply)
+        assert not (project / "report.txt").exists()
+        assert send.await_count == offset
+        await api.dispatch(_click(number + 2, card, _file_button(card, "Confirm")))
+        assert send.await_count == offset + 1
+        if not offset:
+            assert not (project / "report.txt").exists()
+    assert (project / "report.txt").read_bytes() == b"content"
+    provider.assert_not_awaited()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="descriptor-based file management")
+async def test_files_expired_actions_and_group_controls_are_inert(api, provider, tmp_path):
+    project = tmp_path / "folder"
+    project.mkdir()
+    config = api.bot.config
+    config.telegram_operator_ids = [42]
+    config.file_management_enabled = True
+    config.project_roots = {"7": str(project)}
+    await api.dispatch(_message(3500, "/files", topic=7))
+    card = api.messages[-1]
+    manage = _file_button(card, "Manage")
+    browser = api.bot._managed_browser
+    browser._screens[(42, card["message_id"])].expires = 0
+    await api.dispatch(_click(3501, card, manage))
+    assert not api.requests("editMessageText")
+    await api.dispatch(_message(3502, "/files", topic=7, chat=_GROUP))
+    assert str(project) not in api.messages[-1]["text"]
     provider.assert_not_awaited()
 
 
