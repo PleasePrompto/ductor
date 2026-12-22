@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import socket
 import sys
 from typing import Any
@@ -225,13 +226,18 @@ async def api(tmp_path, monkeypatch, aiohttp_server, request):
     paths.workspace.mkdir(parents=True)
     for name in ("HOME", "USERPROFILE", "DUCTOR_HOME"):
         monkeypatch.setenv(name, str(paths.ductor_home))
+    options = getattr(request, "param", {})
+    if callable(options):
+        options = options(tmp_path.resolve())
+    if options.get("managed_topics"):
+        monkeypatch.setattr("ductor_bot.topic_worker.distinct_uid", lambda _user: 2001)
     config = AgentConfig(
         telegram_token=_TOKEN,
         allowed_user_ids=[42],
         allowed_group_ids=[_GROUP],
         ductor_home=str(paths.ductor_home),
         update_check=False,
-        **getattr(request, "param", {}),
+        **options,
     )
     bot = TelegramBot(config)
     orch = Orchestrator(config, paths)
@@ -396,7 +402,7 @@ async def test_stop_interrupts_active_cli_without_waiting_for_chat_lock(api, pro
     provider.assert_awaited_once()
 
 
-def _click(number: int, message: dict, data: str) -> dict:
+def _click(number: int, message: dict, data: str, *, user: int = 42) -> dict:
     return {
         "update_id": number,
         "callback_query": {
@@ -404,7 +410,7 @@ def _click(number: int, message: dict, data: str) -> dict:
             "chat_instance": "local",
             "message": message,
             "data": data,
-            "from": _USER,
+            "from": {**_USER, "id": user},
         },
     }
 
@@ -480,7 +486,7 @@ async def test_group_maintenance_commands_and_forged_buttons_are_ignored(
     provider.assert_not_awaited()
 
 
-def _file_button(message: dict, label: str) -> str:
+def _button(message: dict, label: str) -> str:
     return next(
         b["callback_data"]
         for row in message["reply_markup"]["inline_keyboard"]
@@ -501,13 +507,13 @@ async def test_files_confirms_one_operation_in_the_same_private_topic(api, provi
     card = api.messages[-1]
     assert card["text"] == str(project)
     assert card["message_thread_id"] == 7
-    await api.dispatch(_click(3101, card, _file_button(card, "Manage")))
-    await api.dispatch(_click(3102, card, _file_button(card, "New folder")))
+    await api.dispatch(_click(3101, card, _button(card, "Manage")))
+    await api.dispatch(_click(3102, card, _button(card, "New folder")))
     reply = _message(3103, "notes", topic=7)
     reply["message"]["reply_to_message"] = card
     await api.dispatch(reply)
     assert not (project / "notes").exists()
-    confirm = _file_button(card, "Confirm")
+    confirm = _button(card, "Confirm")
     assert len(confirm.encode()) < 64
     assert "notes" not in confirm
     await api.dispatch(_click(3104, {**card, "message_id": 8888}, confirm))
@@ -534,10 +540,10 @@ async def test_files_stale_confirmation_never_removes_replacement(api, provider,
     await api.dispatch(_message(3200, "/showfiles", topic=7))
     card = api.messages[-1]
     for number, label in enumerate(("Files", "old.txt", "Manage", "Move to trash"), 3201):
-        await api.dispatch(_click(number, card, _file_button(card, label)))
+        await api.dispatch(_click(number, card, _button(card, label)))
     assert str(file) in card["text"]
     file.write_text("replacement")
-    await api.dispatch(_click(3205, card, _file_button(card, "Confirm")))
+    await api.dispatch(_click(3205, card, _button(card, "Confirm")))
     assert file.read_text() == "replacement"
     assert "Unavailable" in card["text"]
     provider.assert_not_awaited()
@@ -577,7 +583,7 @@ async def test_files_upload_checks_size_after_download_and_needs_confirmation(
             await api.dispatch(_message(3410, "/files", topic=7))
             card = api.messages[-1]
         number = 3401 + offset * 10
-        await api.dispatch(_click(number, card, _file_button(card, "Upload here")))
+        await api.dispatch(_click(number, card, _button(card, "Upload here")))
         reply = _message(number + 1, "", topic=7)
         reply["message"]["reply_to_message"] = {
             k: v for k, v in card.items() if k != "reply_markup"
@@ -591,7 +597,7 @@ async def test_files_upload_checks_size_after_download_and_needs_confirmation(
         await api.dispatch(reply)
         assert not (project / "report.txt").exists()
         assert send.await_count == offset
-        await api.dispatch(_click(number + 2, card, _file_button(card, "Confirm")))
+        await api.dispatch(_click(number + 2, card, _button(card, "Confirm")))
         assert send.await_count == offset + 1
         if not offset:
             assert not (project / "report.txt").exists()
@@ -609,7 +615,7 @@ async def test_files_expired_actions_and_group_controls_are_inert(api, provider,
     config.project_roots = {"7": str(project)}
     await api.dispatch(_message(3500, "/files", topic=7))
     card = api.messages[-1]
-    manage = _file_button(card, "Manage")
+    manage = _button(card, "Manage")
     browser = api.bot._managed_browser
     browser._screens[(42, card["message_id"])].expires = 0
     await api.dispatch(_click(3501, card, manage))
@@ -775,8 +781,8 @@ async def test_files_git_preview_requires_current_grant_and_one_use_confirmation
         number = 3600 + offset * 10
         await api.dispatch(_message(number, "/files", topic=7))
         card = api.messages[-1]
-        await api.dispatch(_click(number + 1, card, _file_button(card, "Manage")))
-        await api.dispatch(_click(number + 2, card, _file_button(card, "Git " + operation.title())))
+        await api.dispatch(_click(number + 1, card, _button(card, "Manage")))
+        await api.dispatch(_click(number + 2, card, _button(card, "Git " + operation.title())))
         assert project.url in card["text"]
         assert project.branch in card["text"]
         assert "hello" in card["text"]
@@ -784,7 +790,7 @@ async def test_files_git_preview_requires_current_grant_and_one_use_confirmation
         assert plan.remote in card["text"]
         prepare.assert_awaited_with(project, operation)
         execute.assert_not_awaited()
-        confirm = _file_button(card, "Confirm")
+        confirm = _button(card, "Confirm")
         if not offset:
             config.file_git_projects = []
         await api.dispatch(_click(number + 3, card, confirm))
@@ -827,3 +833,174 @@ async def test_omp_routing_isolated_by_topic_and_verified_at_cli_exit(api, provi
         assert "verified answer" in api.messages[-1]["text"]
         assert api.messages[-1]["message_thread_id"] == thread
     assert sessions[0] == sessions[1] != sessions[2]
+
+
+def _profiles(root):
+    profiles = {"personal": root / "personal", "work": root / "work"}
+    for path in profiles.values():
+        path.mkdir(mode=0o700)
+    return {
+        "telegram_operator_ids": [42],
+        "claude_accounts": {key: str(path) for key, path in profiles.items()},
+        "claude_account": "personal",
+    }
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Claude profiles require private POSIX directories")
+@pytest.mark.parametrize("api", [_profiles], indirect=True)
+async def test_account_switch_checks_identity_and_login_before_changing_cli(
+    api, provider, monkeypatch
+):
+    config = api.bot.config
+    paths = api.bot._orch.paths
+    paths.config_dir.mkdir(exist_ok=True)
+    paths.config_path.write_text('{"claude_account":"personal"}')
+    work = config.claude_accounts["work"]
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "unrelated")
+    await api.dispatch(_message(1, "/account", chat=_GROUP))
+    await api.dispatch(_message(2, "/account", user=7, chat=7))
+    assert not api.messages
+    await api.dispatch(_message(3, "/account"))
+    card = api.messages[-1]
+    action = _button(card, "work")
+    await api.dispatch(_click(4, card, action, user=7))
+    await api.dispatch(_click(5, {**card, "message_id": 99}, action))
+    assert config.claude_account == "personal"
+    assert not api.requests("editMessageText")
+
+    missing = {"claude": AuthResult("claude", AuthStatus.INSTALLED)}
+    monkeypatch.setattr("ductor_bot.cli.auth.check_all_auth", lambda _directory: missing)
+    await api.dispatch(_click(6, card, action))
+    assert config.claude_account == "personal"
+    assert json.loads(paths.config_path.read_text())["claude_account"] == "personal"
+    monkeypatch.setattr("ductor_bot.cli.auth.check_all_auth", lambda _directory: _AUTH)
+    await api.dispatch(_click(7, card, action))
+    assert config.claude_account == "personal"
+    await api.dispatch(_message(8, "/account"))
+    current = api.messages[-1]
+    await api.dispatch(_click(9, current, _button(current, "work")))
+    assert config.claude_account == "work"
+    assert json.loads(paths.config_path.read_text())["claude_account"] == "work"
+    assert work not in str(api.messages)
+    provider.assert_not_awaited()
+
+    await api.dispatch(_message(10, "new request"))
+    provider.assert_awaited_once()
+    env = provider.await_args.kwargs["env"]
+    assert env["CLAUDE_CONFIG_DIR"] == work
+    assert "ANTHROPIC_AUTH_TOKEN" not in env
+    assert "PONG" in api.messages[-1]["text"]
+
+
+def _conversation_setup(root):
+    project = root / "project"
+    project.mkdir()
+    return {
+        "telegram_operator_ids": [42],
+        "project_picker_enabled": True,
+        "project_roots": {"Demo": str(project)},
+        "persona_prompt": True,
+        "personas": {"reviewer": "Review the code.", "writer": "Explain the code."},
+    }
+
+
+@pytest.mark.parametrize("api", [_conversation_setup], indirect=True)
+async def test_topic_holds_request_until_both_operator_choices_then_executes_once(api, provider):
+    config = api.bot.config
+    await api.dispatch(_message(1, "User content", chat=_GROUP, topic=11))
+    project = api.messages[-1]
+    assert project["message_thread_id"] == 11
+    choice = _button(project, "Demo")
+    assert config.project_roots["Demo"] not in str(project)
+    await api.dispatch(_click(2, project, choice, user=7))
+    await api.dispatch(_click(3, {**project, "message_thread_id": 12}, choice))
+    await api.dispatch(_click(4, project, "project:unlisted"))
+    assert not api.requests("editMessageText")
+    await api.dispatch(_click(5, project, choice))
+    persona = api.messages[-1]
+    assert persona["message_thread_id"] == 11
+    role = _button(persona, "reviewer")
+    await api.dispatch(_click(6, persona, "persona:User content"))
+    await api.dispatch(_click(7, persona, role, user=7))
+    provider.assert_not_awaited()
+    await api.dispatch(_click(8, persona, role))
+    await api.dispatch(_click(9, persona, role))
+    await api.dispatch(_click(10, project, choice))
+    provider.assert_awaited_once()
+    call = provider.await_args
+    assert str(call.kwargs["cwd"]) == config.project_roots["Demo"]
+    args = call.args
+    assert args[args.index("--agent") + 1] == "reviewer"
+    agents = json.loads(args[args.index("--agents") + 1])
+    assert agents["reviewer"]["prompt"] == config.personas["reviewer"]
+    assert "PONG" in api.messages[-1]["text"]
+    assert api.messages[-1]["message_thread_id"] == 11
+
+    await api.dispatch(_message(11, "/persona", chat=_GROUP, topic=11))
+    selector = api.messages[-1]
+    await api.dispatch(_click(12, selector, _button(selector, "writer")))
+    await api.dispatch(_message(13, "other topic", chat=_GROUP, topic=12))
+    assert _button(api.messages[-1], "Demo").startswith("project:")
+    provider.assert_awaited_once()
+    await api.dispatch(_message(14, "next request", chat=_GROUP, topic=11))
+    assert provider.await_count == 2
+    args = provider.await_args.args
+    assert args[args.index("--agent") + 1] == "writer"
+
+
+@pytest.mark.parametrize(
+    "api",
+    [
+        {
+            "telegram_operator_ids": [42],
+            "group_mention_only": False,
+            "managed_topics": [
+                {
+                    "chat_id": _GROUP,
+                    "topic_id": 11,
+                    "system_user": "dt-demo",
+                    "allowed_user_ids": [7],
+                }
+            ],
+        }
+    ],
+    indirect=True,
+)
+async def test_managed_topic_forbids_host_commands_callbacks_and_worker_fallback(
+    api, provider, monkeypatch
+):
+    raw = "<file:/private/data> **plain**"
+    worker = AsyncMock(side_effect=[raw, PermissionError("private diagnostic")])
+    monkeypatch.setattr("ductor_bot.messenger.telegram.managed_topics.ask_worker", worker)
+    for number, text in enumerate(("/account", "/persona", "/repo", "/files", "/upgrade"), 1):
+        await api.dispatch(_message(number, text, chat=_GROUP, topic=11, user=7))
+    await api.dispatch(_message(6, "wrong topic", chat=_GROUP, topic=12, user=7))
+    await api.dispatch(_message(7, "General", chat=_GROUP, user=7))
+    await api.dispatch(_message(8, "host user", chat=_GROUP, topic=11))
+    await api.dispatch(_message(9, "guest in private chat", chat=7, user=7))
+    anonymous = _message(10, "anonymous", chat=_GROUP, topic=11, user=7)
+    anonymous["message"]["sender_chat"] = anonymous["message"]["chat"]
+    await api.dispatch(anonymous)
+    worker.assert_not_awaited()
+    assert not api.calls
+
+    question = _message(11, "guest request", chat=_GROUP, topic=11, user=7)
+    await api.dispatch(question)
+    await api.dispatch(question)
+    worker.assert_awaited_once_with("dt-demo", "guest request")
+    assert len(api.messages) == 1
+    reply = api.messages[-1]
+    assert reply["text"] == raw
+    assert reply["message_thread_id"] == 11
+    assert reply["chat"]["id"] == _GROUP
+    assert "parse_mode" not in api.requests("sendMessage")[0]
+    await api.dispatch(_click(12, reply, "menu:account", user=7))
+    await api.dispatch(_click(13, reply, "menu:files"))
+    assert len(api.requests("answerCallbackQuery")) == 2
+    assert len(api.messages) == 1
+    await api.dispatch(_message(14, "retry", chat=_GROUP, topic=11, user=7))
+    assert worker.await_count == 2
+    assert len(api.messages) == 2
+    assert "unavailable" in api.messages[-1]["text"]
+    assert "private diagnostic" not in str(api.calls)
+    provider.assert_not_awaited()
