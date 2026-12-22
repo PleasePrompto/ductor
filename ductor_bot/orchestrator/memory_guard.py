@@ -75,7 +75,7 @@ class MemoryGuard:
             if self._last_warning is not None and now - self._last_warning < _WARNING_INTERVAL:
                 return
             logger.warning("MAINMEMORY.md exceeds the owner warning threshold bytes=%d", size)
-            owners = getattr(config, "telegram_operator_ids", None) or config.allowed_user_ids
+            owners = config.telegram_operator_ids or config.allowed_user_ids
             if (
                 self.notify is None
                 or not owners

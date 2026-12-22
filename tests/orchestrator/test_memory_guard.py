@@ -73,3 +73,15 @@ async def test_disabled_guard_and_unavailable_owner_do_not_interrupt_session(
 def test_negative_limits_rejected(field: str) -> None:
     with pytest.raises(ValueError, match=field):
         AgentConfig.model_validate({"memory_guard": {field: -1}})
+
+
+async def test_alert_prefers_explicit_telegram_operator(orch: Orchestrator) -> None:
+    orch.config.allowed_user_ids = [12, 42]
+    orch.config.telegram_operator_ids = [42]
+    orch.config.memory_guard = MemoryGuardConfig(warn_bytes=1)
+    orch.paths.mainmemory_path.write_text("test", encoding="utf-8")
+    notify = AsyncMock()
+    orch.memory_guard.notify = notify
+    await orch.memory_guard.read(orch.config)
+    notify.assert_awaited_once()
+    assert notify.await_args.args[0] == 42
