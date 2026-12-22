@@ -147,3 +147,43 @@ class TestRichMessageToText:
         msg = _resolve_message([{"type": "paragraph", "text": "rich body"}], text="plain body")
 
         assert await tg_bot._resolve_text(msg) == "plain body"
+
+
+def test_malformed_collections_are_rejected() -> None:
+    for payload in (
+        {"blocks": 42},
+        {"blocks": [{"type": "list", "items": 1}]},
+        {"blocks": [{"type": "block_quotation", "blocks": "bad"}]},
+        {"blocks": [{"type": "paragraph", "text": {"type": "emoji", "emoji": {"key": "private"}}}]},
+    ):
+        message = _rich_message([])
+        message.rich_message = payload
+        assert rich_message_to_text(message) is None
+
+
+def test_rejects_excessive_nesting_in_text_and_blocks() -> None:
+    span = {"type": "bold", "text": "deep"}
+    block = {"type": "paragraph", "text": "deep"}
+    for _ in range(500):
+        span = {"type": "bold", "text": span}
+        block = {"type": "block_quotation", "blocks": [block]}
+    assert rich_message_to_text(_rich_message([{"type": "paragraph", "text": span}])) is None
+    assert rich_message_to_text(_rich_message([block])) is None
+
+
+def test_rejects_excessive_nodes_and_rendered_length() -> None:
+    wide = [{"type": "divider"}] * 10_000
+    assert rich_message_to_text(_rich_message(wide)) is None
+    long_text = {"type": "paragraph", "text": "a" * 70_000}
+    assert rich_message_to_text(_rich_message([long_text])) is None
+    multiline = {"type": "paragraph", "text": "a\n" * 30_000}
+    quote = {"type": "block_quotation", "blocks": [multiline]}
+    assert rich_message_to_text(_rich_message([quote])) is None
+
+
+def test_nested_lists_and_styled_nodes_still_render() -> None:
+    nested = {
+        "type": "block_quotation",
+        "blocks": [{"type": "list", "items": [{"text": {"type": "bold", "text": "safe"}}]}],
+    }
+    assert rich_message_to_text(_rich_message([nested])) == "> - **safe**"
