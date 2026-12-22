@@ -54,10 +54,7 @@ class ClaudeCodeCLI(BaseCLI):
     def _find_cli() -> str:
         path = which("claude")
         if not path:
-            msg = (
-                "claude CLI not found on PATH. "
-                "Install via: npm install -g @anthropic-ai/claude-code"
-            )
+            msg = "claude CLI not found on PATH. See https://code.claude.com/docs/en/setup"
             raise FileNotFoundError(msg)
         return path
 

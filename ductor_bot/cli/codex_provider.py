@@ -83,7 +83,7 @@ class CodexCLI(BaseCLI):
     def _find_cli() -> str:
         path = which("codex")
         if not path:
-            msg = "codex CLI not found on PATH. Install via: npm install -g @openai/codex"
+            msg = "codex CLI not found on PATH. See https://developers.openai.com/codex/cli/"
             raise FileNotFoundError(msg)
         return path
 

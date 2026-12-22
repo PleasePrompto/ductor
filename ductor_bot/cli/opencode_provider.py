@@ -61,7 +61,10 @@ class OpencodeCLI(BaseCLI):
     def _find_cli() -> str:
         path = which("opencode")
         if not path:
-            msg = "opencode CLI not found on PATH. Install via: npm install -g opencode-ai"
+            msg = (
+                "opencode CLI not found on PATH. See "
+                "https://github.com/anomalyco/opencode/tree/v1.19.6"
+            )
             raise FileNotFoundError(msg)
         return path
 
