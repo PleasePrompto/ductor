@@ -2,6 +2,9 @@
 
 # -- Session management -------------------------------------------------------
 
+[managed_topic]
+unavailable = "This topic is temporarily unavailable. Try again later."
+
 [account]
 current = "Current Claude account: {alias}. Select an account for future requests from the main bot."
 selected = "New Claude requests will use {alias}."

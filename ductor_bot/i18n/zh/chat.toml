@@ -2,6 +2,9 @@
 
 # -- Session management -------------------------------------------------------
 
+[managed_topic]
+unavailable = "此话题暂时不可用，请稍后重试。"
+
 [account]
 current = "当前 Claude 账号为 {alias}。请选择主机器人后续请求使用的账号。"
 selected = "新的 Claude 请求将使用 {alias}。"

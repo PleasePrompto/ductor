@@ -3,6 +3,9 @@
 
 # -- Gestión de sesiones -------------------------------------------------------
 
+[managed_topic]
+unavailable = "Este tema no está disponible temporalmente. Vuelve a intentarlo más tarde."
+
 [account]
 current = "Cuenta de Claude actual: {alias}. Elige la cuenta para las próximas solicitudes del bot principal."
 selected = "Las próximas solicitudes a Claude usarán {alias}."

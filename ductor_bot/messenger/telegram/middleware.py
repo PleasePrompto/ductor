@@ -122,22 +122,20 @@ class AuthMiddleware(BaseMiddleware):
         else:
             return await handler(event, data)
 
+        message = event if isinstance(event, Message) else event.message
         if not user or (
             self._operator_ids
             and (
                 user.is_bot
                 or user.id not in self._operator_ids
-                or (isinstance(event, Message) and event.sender_chat is not None)
+                or not isinstance(message, Message)
+                or message.sender_chat is not None
             )
         ):
             return None
 
         # Resolve chat: Message.chat directly, CallbackQuery via .message.chat.
-        chat = None
-        if isinstance(event, Message):
-            chat = event.chat
-        elif isinstance(event, CallbackQuery) and event.message is not None:
-            chat = getattr(event.message, "chat", None)
+        chat = getattr(message, "chat", None)
 
         chat_type = chat.type if chat else None
 

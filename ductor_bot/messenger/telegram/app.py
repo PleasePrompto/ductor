@@ -49,6 +49,7 @@ from ductor_bot.messenger.telegram.handlers import (
     prepend_reply_to_media,
     strip_mention,
 )
+from ductor_bot.messenger.telegram.managed_topics import ManagedTopicMiddleware
 from ductor_bot.messenger.telegram.media import (
     has_media,
     is_command_for_others,
@@ -165,7 +166,9 @@ class TelegramBot:
 
         self._bot = Bot(
             token=config.telegram_token,
-            session=TelegramSession(),
+            session=TelegramSession(
+                managed_groups=frozenset(topic.chat_id for topic in config.managed_topics)
+            ),
             default=DefaultBotProperties(parse_mode=ParseMode.HTML),
         )
         self._notification_service: NotificationService = TelegramNotificationService(
@@ -220,6 +223,10 @@ class TelegramBot:
             return await self._orch.switch_claude_account(alias)
 
         accounts = AccountMiddleware(config, agent_name, switch_account)
+        if config.managed_topics:
+            topics = ManagedTopicMiddleware(config, self._bot, self._is_addressed)
+            self._router.message.outer_middleware(topics)
+            self._router.callback_query.outer_middleware(topics)
         self._router.message.outer_middleware(auth)
         self._router.message.outer_middleware(accounts)
         self._router.message.outer_middleware(self._sequential)
