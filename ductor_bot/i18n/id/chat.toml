@@ -277,6 +277,20 @@ switched_while_busy = "**Model beralih.** Proses saat ini masih berjalan — mod
 
 # -- Cron selector -------------------------------------------------------------
 
+pick_underlying = "Pilih provider {provider}:"
+underlying_line = "Provider: `{underlying}`"
+select_pi = "Pilih model Pi:"
+btn_all_models = "Semua model"
+page_indicator = "Halaman {page}/{total}"
+filter_indicator = "Filter: `{query}` — {count} ditemukan"
+no_match = "Tidak ada model {provider} yang cocok dengan `{query}`."
+no_models = "Tidak ada model {provider} yang tersedia."
+btn_prev = "« Sebelumnya"
+btn_next = "Berikutnya »"
+btn_search = "Cari"
+btn_clear = "Hapus filter"
+btn_cancel = "Batal"
+search_prompt = "Ketik kata kunci untuk memfilter model {provider}.\nAtau gunakan `/model {provider} <kata kunci>`."
 [cron]
 header = "**Tugas Terjadwal**"
 empty = "Tidak ada cron job yang dikonfigurasi."

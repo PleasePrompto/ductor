@@ -278,6 +278,20 @@ switched_while_busy = "**Модель переключена.** Текущий �
 
 # -- Cron-задачи ---------------------------------------------------------------
 
+pick_underlying = "Выбери провайдера {provider}:"
+underlying_line = "Провайдер: `{underlying}`"
+select_pi = "Выбери модель Pi:"
+btn_all_models = "Все модели"
+page_indicator = "Страница {page}/{total}"
+filter_indicator = "Фильтр: `{query}` — найдено: {count}"
+no_match = "Нет моделей {provider}, подходящих под `{query}`."
+no_models = "Нет доступных моделей {provider}."
+btn_prev = "« Назад"
+btn_next = "Вперёд »"
+btn_search = "Поиск"
+btn_clear = "Сбросить фильтр"
+btn_cancel = "Отмена"
+search_prompt = "Введи ключевое слово для фильтрации моделей {provider}.\nИли используй `/model {provider} <слово>`."
 [cron]
 header = "**Запланированные задачи**"
 empty = "Cron-задачи не настроены."

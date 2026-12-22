@@ -278,6 +278,20 @@ switched_while_busy = "**Modell gewechselt.** Aktueller Prozess läuft noch — 
 
 # -- Cron-Selektor -------------------------------------------------------------
 
+pick_underlying = "Wähle einen {provider}-Provider:"
+underlying_line = "Provider: `{underlying}`"
+select_pi = "Pi-Modell auswählen:"
+btn_all_models = "Alle Modelle"
+page_indicator = "Seite {page}/{total}"
+filter_indicator = "Filter: `{query}` — {count} gefunden"
+no_match = "Keine {provider}-Modelle passen zu `{query}`."
+no_models = "Keine {provider}-Modelle verfügbar."
+btn_prev = "« Zurück"
+btn_next = "Weiter »"
+btn_search = "Suchen"
+btn_clear = "Filter löschen"
+btn_cancel = "Abbrechen"
+search_prompt = "Tippe ein Stichwort, um {provider}-Modelle zu filtern.\nOder nutze `/model {provider} <Stichwort>`."
 [cron]
 header = "**Geplante Aufgaben**"
 empty = "Keine Cron-Jobs konfiguriert."

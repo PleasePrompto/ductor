@@ -279,6 +279,20 @@ switched_while_busy = "**模型已切换。** 当前进程仍在运行，新模�
 
 # -- Cron selector -------------------------------------------------------------
 
+pick_underlying = "选择 {provider} 提供商："
+underlying_line = "提供商：`{underlying}`"
+select_pi = "选择 Pi 模型："
+btn_all_models = "全部模型"
+page_indicator = "第 {page}/{total} 页"
+filter_indicator = "过滤：`{query}` — 找到 {count} 个"
+no_match = "没有匹配 `{query}` 的 {provider} 模型。"
+no_models = "没有可用的 {provider} 模型。"
+btn_prev = "« 上一页"
+btn_next = "下一页 »"
+btn_search = "搜索"
+btn_clear = "清除过滤"
+btn_cancel = "取消"
+search_prompt = "输入关键词过滤 {provider} 模型。\n或使用 `/model {provider} <keyword>`。"
 [cron]
 header = "**定时任务**"
 empty = "未配置定时任务。"

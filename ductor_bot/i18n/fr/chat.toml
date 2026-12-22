@@ -278,6 +278,20 @@ switched_while_busy = "**Modèle changé.** Le processus en cours continue — l
 
 # -- Sélecteur cron ------------------------------------------------------------
 
+pick_underlying = "Choisis un provider {provider} :"
+underlying_line = "Provider : `{underlying}`"
+select_pi = "Choisis un modèle Pi :"
+btn_all_models = "Tous les modèles"
+page_indicator = "Page {page}/{total}"
+filter_indicator = "Filtre : `{query}` — {count} trouvés"
+no_match = "Aucun modèle {provider} ne correspond à `{query}`."
+no_models = "Aucun modèle {provider} disponible."
+btn_prev = "« Précédent"
+btn_next = "Suivant »"
+btn_search = "Rechercher"
+btn_clear = "Effacer le filtre"
+btn_cancel = "Annuler"
+search_prompt = "Tape un mot-clé pour filtrer les modèles {provider}.\nOu utilise `/model {provider} <mot-clé>`."
 [cron]
 header = "**Tâches planifiées**"
 empty = "Aucun cron job configuré."

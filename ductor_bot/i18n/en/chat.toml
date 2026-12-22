@@ -279,6 +279,20 @@ switched_while_busy = "**Model switched.** Current process still running — new
 
 # -- Cron selector -------------------------------------------------------------
 
+pick_underlying = "Pick a {provider} provider:"
+underlying_line = "Provider: `{underlying}`"
+select_pi = "Select Pi model:"
+btn_all_models = "All models"
+page_indicator = "Page {page}/{total}"
+filter_indicator = "Filter: `{query}` — {count} found"
+no_match = "No {provider} models match `{query}`."
+no_models = "No {provider} models available."
+btn_prev = "« Prev"
+btn_next = "Next »"
+btn_search = "Search"
+btn_clear = "Clear filter"
+btn_cancel = "Cancel"
+search_prompt = "Type a keyword to filter {provider} models.\nOr use `/model {provider} <keyword>`."
 [cron]
 header = "**Scheduled Tasks**"
 empty = "No cron jobs configured."
