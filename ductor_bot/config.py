@@ -511,6 +511,8 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
     file_git_projects: list[GitProject] = Field(default_factory=list)
     claude_accounts: dict[str, str] = Field(default_factory=dict)
     claude_account: str = ""
+    personas: dict[str, str] = Field(default_factory=dict)
+    persona_prompt: bool = False
     managed_topics: list[ManagedTopicConfig] = Field(default_factory=list)
     allowed_group_ids: list[int] = Field(default_factory=list)
     allowed_channel_ids: list[int] = Field(default_factory=list)
@@ -612,6 +614,21 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
         return self
 
     @model_validator(mode="after")
+    def _validate_personas(self) -> AgentConfig:
+        if self.persona_prompt and not self.personas:
+            raise ValueError("persona_prompt requires an operator-provided persona catalogue")
+        if self.personas and any(
+            flag.partition("=")[0] in {"--agent", "--agents"} for flag in self.cli_parameters.claude
+        ):
+            raise ValueError("Remove --agent and --agents when using configured personas")
+        for alias, text in self.personas.items():
+            if not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", alias):
+                raise ValueError("Use lowercase Claude agent names of up to 40 characters")
+            if not text.strip() or len(text) > 4096 or "\x00" in text:
+                raise ValueError("Persona instructions must contain 1 to 4096 characters")
+        return self
+
+    @model_validator(mode="after")
     def _validate_operator_mode(self) -> AgentConfig:
         if (self.claude_account or self.claude_accounts) and (
             self.claude_account not in self.claude_accounts or self.docker.enabled
@@ -621,7 +638,8 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
         if self.project_picker_enabled and (not self.project_roots or self.docker.enabled):
             raise ValueError("The topic project picker requires host project_roots")
         if not (
-            self.project_picker_enabled
+            self.personas
+            or self.project_picker_enabled
             or self.managed_topics
             or self.claude_accounts
             or self.file_management_enabled

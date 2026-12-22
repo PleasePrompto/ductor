@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+_PRIVATE_FLAGS = {"--agents", "--append-system-prompt", "--system-prompt"}
 _VISIBLE_ENV_KEYS = {
     "DUCTOR_HOME",
     "DUCTOR_AGENT_NAME",
@@ -39,7 +40,12 @@ def redact_cmd_for_log(cmd: list[str]) -> list[str]:
     redacted: list[str] = []
     expects_env = False
     for arg in cmd:
-        if expects_env:
+        flag, equals, _ = arg.partition("=")
+        if redacted and redacted[-1] in _PRIVATE_FLAGS:
+            redacted.append("<redacted>")
+        elif equals and flag in _PRIVATE_FLAGS:
+            redacted.append(flag + "=<redacted>")
+        elif expects_env:
             redacted.append(_redact_assignment(arg, force=True))
             expects_env = False
         elif arg in {"-e", "--env"}:

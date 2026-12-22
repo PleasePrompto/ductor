@@ -158,6 +158,7 @@ async def _prepare_normal(
     timeout_secs = resolve_timeout(orch._config, "normal")
     request = AgentRequest(
         prompt=prompt,
+        persona=session.persona,
         append_system_prompt=append_prompt,
         model_override=req_model,
         provider_override=req_provider,
@@ -937,6 +938,7 @@ async def heartbeat_flow(
         prompt=anchor_workspace_paths(
             effective_prompt, orch.paths.workspace if orch.config.has_host_projects else None
         ),
+        persona=session.persona,
         model_override=session.model or req_model,
         provider_override=req_provider,
         effort_override=session.reasoning_effort or None,

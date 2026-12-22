@@ -2,11 +2,19 @@
 
 # -- Session management -------------------------------------------------------
 
+[persona]
+choose = "Choose a Claude persona for this conversation."
+none = "No persona"
+selected = "Claude role for this conversation: {name}."
+failed = "Could not save this choice. Reopen /persona."
+
+[setup]
+busy = "The agent is busy. Try again when it finishes."
+expired = "Selection expired. Reopen the menu."
+
 [project]
 choose = "Choose a project for this topic. Changing the folder starts fresh provider sessions."
 workspace = "Shared workspace"
-busy = "The agent is busy. Try again when it finishes."
-expired = "Selection expired. Open /repo again."
 failed = "The project is unavailable. Open /repo and choose again."
 selected = "Selected {name} for this topic."
 

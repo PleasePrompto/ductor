@@ -6,6 +6,7 @@ No retry/backoff, no circuit breaker, no dead letters.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -123,6 +124,7 @@ class CLIServiceConfig:
     transcribe_command: str = ""
     video_transcribe_command: str = ""
     claude_account_dir: str | None = None
+    personas: tuple[tuple[str, str], ...] = ()
 
     def cli_parameters_for_provider(self, provider: str) -> list[str]:
         """Return CLI parameters for the given provider."""
@@ -377,6 +379,17 @@ class CLIService:
             model, default_model=self._config.default_model, provider=self._config.provider
         ), model
 
+    def _apply_persona(self, alias: str, params: list[str], append_prompt: str | None) -> str:
+        """Resolve identity and agent definitions exclusively from the operator catalogue."""
+        instruction = dict(self._config.personas).get(alias)
+        if instruction:
+            definition = {alias: {"description": f"Configured role {alias}", "prompt": instruction}}
+            params.extend(["--agents", json.dumps(definition), "--agent", alias])
+            identity = f"Active Claude Code persona: {alias}."
+        else:
+            identity = "No custom Claude Code persona is active."
+        return f"{append_prompt}\n\n{identity}" if append_prompt else identity
+
     def _make_cli(self, request: AgentRequest) -> BaseCLI:
         """Create a BaseCLI instance for the given request."""
         provider, model = self.resolve_provider(request)
@@ -411,6 +424,9 @@ class CLIService:
                 )
                 append_prompt = f"{append_prompt}\n\n{note}" if append_prompt else note
 
+        params = self._config.cli_parameters_for_provider(provider)
+        if provider == "claude" and self._config.personas and request.persona is not None:
+            append_prompt = self._apply_persona(request.persona, params, append_prompt)
         return create_cli(
             CLIConfig(
                 provider=provider,
@@ -433,7 +449,7 @@ class CLIService:
                 topic_id=request.topic_id,
                 transport=request.transport,
                 process_label=request.process_label,
-                cli_parameters=self._config.cli_parameters_for_provider(provider),
+                cli_parameters=params,
                 agent_name=self._config.agent_name,
                 interagent_port=self._config.interagent_port,
                 transcribe_command=self._config.transcribe_command,

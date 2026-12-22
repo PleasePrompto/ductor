@@ -154,3 +154,52 @@ async def test_dispatcher_holds_only_ordinary_message_and_checks_actor(
                 assert execute.call_args.args[0].text == text
     finally:
         await app.bot_instance.session.close()
+
+
+@pytest.mark.parametrize("text", ["/persona", "begin work"])
+async def test_project_and_persona_choices_share_one_held_message(
+    orch: Orchestrator, text: str
+) -> None:
+    config = AgentConfig.model_validate(
+        {
+            **orch.config.model_dump(),
+            "personas": {"reviewer": "Do a careful review."},
+            "persona_prompt": True,
+        }
+    )
+    app = TelegramBot(config)
+    app._orchestrator = Orchestrator(config, orch.paths)
+    menu = _message(100, "choose", 42)
+    try:
+        with (
+            patch.object(AiohttpSession, "make_request", new_callable=AsyncMock) as send,
+            patch.object(app, "_on_message", new_callable=AsyncMock) as execute,
+        ):
+            send.return_value = Message.model_validate(menu)
+            await app.dispatcher.feed_raw_update(
+                app.bot_instance, {"update_id": 1, "message": _message(1, text)}
+            )
+            expected = ["persona"] if text == "/persona" else ["project", "persona"]
+            for index, kind in enumerate(expected, start=2):
+                execute.assert_not_awaited()
+                button = send.call_args.args[1].reply_markup.inline_keyboard[1][0]
+                assert button.callback_data.startswith(kind + ":")
+                assert "reviewer" not in button.callback_data
+                query = {
+                    "id": str(index),
+                    "from": {"id": 1, "first_name": "User", "is_bot": False},
+                    "message": menu,
+                    "chat_instance": "test",
+                    "data": button.callback_data,
+                }
+                await app.dispatcher.feed_raw_update(
+                    app.bot_instance, {"update_id": index, "callback_query": query}
+                )
+            assert (await app._orch._sessions.get_active(_KEY)).persona == "reviewer"
+            if text == "/persona":
+                execute.assert_not_awaited()
+            else:
+                execute.assert_awaited_once()
+                assert execute.call_args.args[0].text == text
+    finally:
+        await app.bot_instance.session.close()

@@ -649,11 +649,20 @@ class TestAddOpt:
 
 class TestLogCmd:
     def test_truncates_long_values_after_flags(self, caplog: pytest.LogCaptureFixture) -> None:
-        long_prompt = "x" * 200
-        cmd = ["claude", "--system-prompt", long_prompt, "short"]
+        long_model = "x" * 200
+        cmd = ["claude", "--model", long_model, "short"]
         with caplog.at_level(logging.INFO, logger="ductor_bot.cli.claude_provider"):
             _log_cmd(cmd)
         assert "..." in caplog.text
+
+    def test_redacts_sensitive_flags_including_short_values(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        cmd = ["claude", "--system-prompt", "private-role", "--agents=private-definition"]
+        with caplog.at_level(logging.INFO, logger="ductor_bot.cli.claude_provider"):
+            _log_cmd(cmd)
+        assert "private" not in caplog.text
+        assert caplog.text.count("<redacted>") == 2
 
     def test_does_not_truncate_short_values(self, caplog: pytest.LogCaptureFixture) -> None:
         cmd = ["claude", "--model", "opus", "hello"]

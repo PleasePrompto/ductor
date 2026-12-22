@@ -3,11 +3,19 @@
 
 # -- Gestión de sesiones -------------------------------------------------------
 
+[persona]
+choose = "Elige el rol de Claude para esta conversación."
+none = "Sin rol"
+selected = "Rol de Claude para esta conversación: {name}."
+failed = "No se pudo guardar la selección. Abre /persona de nuevo."
+
+[setup]
+busy = "El agente está ocupado. Inténtalo cuando termine."
+expired = "La selección ha caducado. Abre el menú de nuevo."
+
 [project]
 choose = "Elige un proyecto para este tema. Cambiar de carpeta inicia sesiones nuevas con todos los proveedores."
 workspace = "Espacio compartido"
-busy = "El agente está ocupado. Inténtalo cuando termine."
-expired = "La selección ha caducado. Abre /repo de nuevo."
 failed = "Proyecto no disponible. Elige otro con /repo."
 selected = "Proyecto seleccionado para este tema: {name}."
 

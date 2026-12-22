@@ -98,6 +98,7 @@ class SessionData:
     created_at: str
     last_active: str
     provider_sessions: dict[str, ProviderSessionData] = field(default_factory=dict)
+    persona: str | None = None
 
     def __init__(self, chat_id: int, **raw: object) -> None:
         """Create session data from current or legacy serialized fields."""
@@ -117,6 +118,8 @@ class SessionData:
         total_cost_usd = _as_optional_float(raw.pop("total_cost_usd", None))
         total_tokens = _as_optional_int(raw.pop("total_tokens", None))
 
+        persona = raw.pop("persona", None)
+        self.persona = persona if isinstance(persona, str) else None
         self.transport = transport
         self.chat_id = chat_id
         self.topic_id = topic_id
@@ -483,13 +486,46 @@ class SessionManager:
         sessions = await self._load()
         return list(sessions.values())
 
+    async def needs_persona(self, key: SessionKey) -> bool:
+        """Prompt only for a new or unanswered Claude conversation."""
+        if not self._config.persona_prompt:
+            return False
+        session = await self.get_active(key)
+        if session is None or not self._is_fresh(session):
+            return self._config.provider == "claude"
+        return session.provider == "claude" and (
+            session.persona is None
+            or bool(session.persona and session.persona not in self._config.personas)
+        )
+
+    async def select_persona(self, key: SessionKey, alias: str) -> None:
+        """Store only a validated alias. An empty string explicitly disables the role."""
+        if not self._config.personas or (alias and alias not in self._config.personas):
+            raise ValueError("Unknown persona")
+        async with self._lock:
+            sessions = await self._load()
+            session = sessions.get(key.storage_key)
+            if session is None or not self._is_fresh(session):
+                session = SessionData(
+                    transport=key.transport,
+                    chat_id=key.chat_id,
+                    topic_id=key.topic_id,
+                    provider=self._config.provider,
+                    model=self._config.model,
+                    reasoning_effort=self._config.reasoning_effort,
+                )
+                sessions[key.storage_key] = session
+            session.persona = alias
+            await self._save(sessions)
+
     async def reset_project_sessions(self, key: SessionKey) -> None:
         """Forget provider resume IDs only for a topic changing its working directory."""
         async with self._lock:
             sessions = await self._load()
             session = sessions.get(key.storage_key)
-            if session and session.provider_sessions:
+            if session and (session.provider_sessions or session.persona is not None):
                 session.provider_sessions.clear()
+                session.persona = None
                 await self._save(sessions)
 
     async def reset_provider_session(
@@ -513,6 +549,8 @@ class SessionManager:
             )
         else:
             current.clear_provider_session(provider)
+            if provider == "claude":
+                current.persona = None
             current.provider = provider
             current.model = model
             current.last_active = datetime.now(UTC).isoformat()

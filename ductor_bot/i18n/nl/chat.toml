@@ -3,11 +3,19 @@
 
 # -- Sessiebeheer -----------------------------------------------------------------
 
+[persona]
+choose = "Kies een Claude-rol voor dit gesprek."
+none = "Geen rol"
+selected = "Claude-rol voor dit gesprek: {name}."
+failed = "Opslaan mislukt. Open /persona opnieuw."
+
+[setup]
+busy = "De agent is bezig. Probeer het later opnieuw."
+expired = "Selectie verlopen. Open het menu opnieuw."
+
 [project]
 choose = "Kies een project voor dit onderwerp. Bij een mapwissel beginnen alle providers met een nieuwe sessie."
 workspace = "Gedeelde werkruimte"
-busy = "De agent is bezig. Probeer het later opnieuw."
-expired = "Selectie verlopen. Open /repo opnieuw."
 failed = "Project niet beschikbaar. Kies opnieuw met /repo."
 selected = "{name} is geselecteerd voor dit onderwerp."
 

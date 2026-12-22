@@ -229,6 +229,13 @@ concurrent edits while syncing. Ductor checks both branch tips again and allows
 only fast-forward updates. After an interrupted operation, check both branches
 before retrying.
 
+### `personas` and `persona_prompt`
+
+An optional [Claude persona catalogue](modules/personas.md) maps operator-approved
+names to instructions. Set `persona_prompt` to `true` to ask before the first
+ordinary Claude request in each conversation. Both settings require Telegram
+operator mode. Restart after changing them.
+
 ### `project_picker_enabled`
 
 Enable this optional setting alongside [Telegram operator mode](modules/operators.md)

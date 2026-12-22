@@ -96,6 +96,8 @@ def merge_sub_agent_config(
     base["project_picker_enabled"] = False
     base["claude_accounts"] = {}
     base["claude_account"] = ""
+    base["personas"] = {}
+    base["persona_prompt"] = False
     if main.telegram_operator_ids:
         sub_users = sub.allowed_user_ids or []
         reserved = {topic.chat_id for topic in main.managed_topics}

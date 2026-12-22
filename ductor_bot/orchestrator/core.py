@@ -158,6 +158,7 @@ class Orchestrator:
                 reasoning_effort=config.reasoning_effort,
                 gemini_api_key=config.gemini_api_key,
                 claude_account_dir=config.claude_account_dir,
+                personas=tuple(config.personas.items()),
                 docker_container=docker_container,
                 claude_cli_parameters=tuple(config.cli_parameters.claude),
                 codex_cli_parameters=tuple(config.cli_parameters.codex),

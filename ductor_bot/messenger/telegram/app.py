@@ -33,6 +33,7 @@ from ductor_bot.messenger.telegram.callbacks import (
     parse_ns_callback,
 )
 from ductor_bot.messenger.telegram.chat_tracker import ChatRecord, ChatTracker
+from ductor_bot.messenger.telegram.conversation_setup import ConversationSetupMiddleware
 from ductor_bot.messenger.telegram.file_browser import (
     file_browser_start,
     handle_file_browser_callback,
@@ -84,7 +85,6 @@ from ductor_bot.messenger.telegram.middleware import (
 )
 from ductor_bot.messenger.telegram.permissions import can_maintain, is_maintenance_command
 from ductor_bot.messenger.telegram.polling import TelegramSession
-from ductor_bot.messenger.telegram.projects import ProjectMiddleware
 from ductor_bot.messenger.telegram.rich_message import rich_message_to_text
 from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
 from ductor_bot.messenger.telegram.sender import (
@@ -240,9 +240,9 @@ class TelegramBot:
         self._router.message.outer_middleware(self._sequential)
         self._router.callback_query.outer_middleware(auth)
         self._router.callback_query.outer_middleware(accounts)
-        projects = ProjectMiddleware(self)
-        self._router.message.outer_middleware(projects)
-        self._router.callback_query.outer_middleware(projects)
+        setup = ConversationSetupMiddleware(self)
+        self._router.message.outer_middleware(setup)
+        self._router.callback_query.outer_middleware(setup)
 
     @property
     def _orch(self) -> Orchestrator:

@@ -3,11 +3,19 @@
 
 # -- Gerenciamento de sessão ---------------------------------------------------
 
+[persona]
+choose = "Escolha o papel do Claude para esta conversa."
+none = "Sem papel"
+selected = "Papel do Claude nesta conversa: {name}."
+failed = "Não foi possível salvar. Abra /persona novamente."
+
+[setup]
+busy = "Agente ocupado. Tente novamente mais tarde."
+expired = "Seleção expirada. Abra o menu novamente."
+
 [project]
 choose = "Escolha um projeto para este tópico. Trocar de pasta inicia novas sessões em todos os provedores."
 workspace = "Espaço compartilhado"
-busy = "Agente ocupado. Tente novamente mais tarde."
-expired = "Seleção expirada. Abra /repo novamente."
 failed = "Projeto indisponível. Escolha outro com /repo."
 selected = "Projeto selecionado para este tópico: {name}."
 

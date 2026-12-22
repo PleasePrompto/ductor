@@ -88,6 +88,7 @@ class AgentRequest:
     continue_session: bool = False
     timeout_seconds: float | None = None
     timeout_controller: TimeoutController | None = None
+    persona: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
