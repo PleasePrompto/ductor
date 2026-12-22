@@ -29,7 +29,7 @@ def find_gemini_cli() -> str:
     fallback_path = _find_gemini_fallback(Path.home())
     if fallback_path:
         return fallback_path
-    msg = "gemini CLI not found on PATH. Install via: npm install -g @google/gemini-cli"
+    msg = "gemini CLI not found on PATH. See https://geminicli.com/docs/get-started/installation/"
     raise FileNotFoundError(msg)
 
 

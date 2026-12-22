@@ -61,10 +61,7 @@ class GrokCLI(BaseCLI):
     def _find_cli() -> str:
         path = which("grok")
         if not path:
-            msg = (
-                "grok CLI not found on PATH. "
-                "Install via: curl -fsSL https://x.ai/cli/install.sh | bash"
-            )
+            msg = "grok CLI not found on PATH. See https://docs.x.ai/build/overview"
             raise FileNotFoundError(msg)
         return path
 
