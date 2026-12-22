@@ -686,3 +686,46 @@ async def test_group_media_failures_are_configurable_but_still_visible_in_dms(
     assert chats == ([_GROUP, 42] if visible else [42])
     assert "download" in api.messages[-1]["text"]
     provider.assert_not_awaited()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="descriptor-based file management")
+@pytest.mark.parametrize("operation", ["pull", "push"])
+async def test_files_git_preview_requires_current_grant_and_one_use_confirmation(
+    api, provider, tmp_path, monkeypatch, operation
+):
+    from ductor_bot.files import managed_git as git
+
+    root = tmp_path / "project"
+    root.mkdir()
+    project = git.GitProject(root=root, url="https://example.test/owner/project.git", branch="main")
+    config = api.bot.config
+    config.telegram_operator_ids = [42]
+    config.file_management_enabled = True
+    config.file_git_projects = [project]
+    config.project_roots = {"42:7": str(root)}
+    plan = git.SyncPlan(project, operation, "a" * 40, "b" * 40, ("hello",), (1, 2))
+    prepare = AsyncMock(return_value=plan)
+    execute = AsyncMock()
+    monkeypatch.setattr(git, "prepare_sync", prepare)
+    monkeypatch.setattr(git, "execute_sync", execute)
+    for offset in range(2):
+        config.file_git_projects = [project]
+        number = 3600 + offset * 10
+        await api.dispatch(_message(number, "/files", topic=7))
+        card = api.messages[-1]
+        await api.dispatch(_click(number + 1, card, _file_button(card, "Manage")))
+        await api.dispatch(_click(number + 2, card, _file_button(card, "Git " + operation.title())))
+        assert project.url in card["text"]
+        assert project.branch in card["text"]
+        assert "hello" in card["text"]
+        assert plan.local in card["text"]
+        assert plan.remote in card["text"]
+        prepare.assert_awaited_with(project, operation)
+        execute.assert_not_awaited()
+        confirm = _file_button(card, "Confirm")
+        if not offset:
+            config.file_git_projects = []
+        await api.dispatch(_click(number + 3, card, confirm))
+        await api.dispatch(_click(number + 4, card, confirm))
+    execute.assert_awaited_once_with(plan)
+    provider.assert_not_awaited()
