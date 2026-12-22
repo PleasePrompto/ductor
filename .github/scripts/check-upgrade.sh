@@ -12,10 +12,15 @@ check_install() {
     "$python" -I tests/upgrade_check.py "$@"
 }
 
-for baseline in 0.20.1 0.20.2; do
+for baseline in 0.20.1 0.20.2 0.30.0; do
   profile="$work/$baseline"
   mkdir -p "$profile/home"
-  uv venv --python 3.13 "$profile/venv"
+  # Early CPython 3.11 builds expose an aiogram import failure hidden by later patches.
+  runtime=3.13
+  if [[ "$baseline" == 0.30.0 ]]; then
+    runtime=3.11.8
+  fi
+  uv venv --python "$runtime" "$profile/venv"
   python="$profile/venv/bin/python"
   uv pip install --refresh-package ductor --python "$python" "ductor[api,slack,matrix]==$baseline"
   check_install before "$baseline"

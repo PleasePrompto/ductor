@@ -8,8 +8,11 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
+import pydantic
+
 import ductor_bot
 from ductor_bot.__main__ import load_config
+from ductor_bot.config import AgentConfig
 from ductor_bot.session.key import SessionKey
 from ductor_bot.session.manager import SessionManager
 from ductor_bot.workspace.paths import resolve_paths
@@ -63,6 +66,34 @@ async def check_install(phase: str, expected: str) -> None:
     package = Path(ductor_bot.__file__).parent
     assert (package / "messenger/telegram/ductor_images/logo_text.png").is_file()
     assert (package / "_Dockerfile.sandbox").is_file()
+    await check_telegram(config)
+
+
+async def check_telegram(config: AgentConfig) -> None:
+    """Exercise Telegram's first import on the upgraded wheel without starting polling."""
+    original_fail_fast = pydantic.FailFast
+    from ductor_bot.messenger.telegram.app import TelegramBot
+
+    assert pydantic.FailFast is original_fail_fast
+    from aiogram.types import RichTextBold, RichTextUnion
+
+    rich_text = pydantic.TypeAdapter(RichTextUnion)
+    valid = rich_text.validate_python(["hello", {"type": "bold", "text": "world"}])
+    assert valid == ["hello", RichTextBold(text="world")]
+    try:
+        rich_text.validate_python([{}, {}, {}])
+    except pydantic.ValidationError as exc:
+        error_count = exc.error_count()
+    else:
+        raise AssertionError("Invalid rich text passed validation")
+    assert error_count == 1
+
+    config.telegram_token = "123456:local-test"
+    bot = TelegramBot(config)
+    try:
+        assert {"message", "callback_query"} <= set(bot.dispatcher.resolve_used_update_types())
+    finally:
+        await bot.bot_instance.session.close()
 
 
 if __name__ == "__main__":

@@ -36,7 +36,7 @@ async def _handle_recovery(bot: TelegramBot, sentinel: dict[str, object] | None)
     if upgrade:
         uid = int(upgrade.get("chat_id", 0))
         old_v = upgrade.get("old_version", "?")
-        new_v = upgrade.get("new_version", get_current_version())
+        new_v = get_current_version()
         if uid:
             await bot.notification_service.notify(
                 uid, t("startup.upgrade_complete", old=old_v, new=new_v)

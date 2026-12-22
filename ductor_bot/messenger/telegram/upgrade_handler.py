@@ -5,11 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 from aiogram.exceptions import TelegramBadRequest
 
 from ductor_bot.i18n import t
+from ductor_bot.infra.platform import CREATION_FLAGS
 from ductor_bot.infra.restart import EXIT_RESTART
 from ductor_bot.infra.updater import perform_upgrade_pipeline, write_upgrade_sentinel
 from ductor_bot.infra.version import VersionInfo, get_current_version
@@ -20,6 +23,35 @@ if TYPE_CHECKING:
     from ductor_bot.messenger.telegram.app import TelegramBot
 
 logger = logging.getLogger(__name__)
+
+
+_IMPORT_TIMEOUT_S = 30
+
+
+def _telegram_import_works() -> bool:
+    """Check the newly installed package without inherited imports or local source paths."""
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                "from ductor_bot.messenger.telegram.app import TelegramBot",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=CREATION_FLAGS,
+            timeout=_IMPORT_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning("Telegram upgrade import check failed (%s)", type(exc).__name__)
+        return False
+    if result.returncode:
+        logger.error("Telegram upgrade import check exited with code %d", result.returncode)
+        return False
+    return True
 
 
 async def on_update_available(bot: TelegramBot, info: VersionInfo) -> None:
@@ -120,6 +152,15 @@ async def handle_upgrade_callback(
                     version=installed_version,
                     details="",
                 ),
+                parse_mode=None,
+                message_thread_id=thread_id,
+            )
+            return
+
+        if not await asyncio.to_thread(_telegram_import_works):
+            await bot.bot_instance.send_message(
+                chat_id,
+                t("upgrade_handler.import_failed"),
                 parse_mode=None,
                 message_thread_id=thread_id,
             )
