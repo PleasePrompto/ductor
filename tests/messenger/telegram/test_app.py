@@ -145,6 +145,7 @@ def _make_callback_query(
     msg.chat.type = "private"
     type(msg).message_id = PropertyMock(return_value=message_id)
     msg.text = msg_text
+    msg.reply_markup = None
     msg.html_text = msg_html_text
     msg.answer = AsyncMock(return_value=msg)
     msg.is_topic_message = topic_thread_id is not None
@@ -321,7 +322,7 @@ class TestOnHelp:
 
 class TestOnStart:
     @patch("ductor_bot.messenger.telegram.app.send_rich", new_callable=AsyncMock)
-    @patch("ductor_bot.messenger.telegram.app.build_welcome_keyboard")
+    @patch("ductor_bot.messenger.telegram.app.menu_keyboard")
     @patch("ductor_bot.messenger.telegram.app.build_welcome_text", return_value="Welcome!")
     @patch("ductor_bot.cli.auth.check_all_auth", return_value={})
     async def test_start_shows_welcome_without_image(
@@ -1196,7 +1197,7 @@ class TestWatchRestartMarker:
 
 class TestSyncCommands:
     async def test_sets_commands_when_different(self) -> None:
-        from ductor_bot.messenger.telegram.app import _BOT_COMMANDS
+        from ductor_bot.messenger.telegram.menu import picker_commands
 
         tg_bot, bot_instance = _make_tg_bot()
         bot_instance.get_my_commands = AsyncMock(return_value=[])
@@ -1205,13 +1206,13 @@ class TestSyncCommands:
 
         await tg_bot._sync_commands()
 
-        bot_instance.set_my_commands.assert_called_once_with(_BOT_COMMANDS)
+        bot_instance.set_my_commands.assert_called_once_with(picker_commands())
 
     async def test_skips_when_commands_match(self) -> None:
-        from ductor_bot.messenger.telegram.app import _BOT_COMMANDS
+        from ductor_bot.messenger.telegram.menu import picker_commands
 
         tg_bot, bot_instance = _make_tg_bot()
-        desired = list(_BOT_COMMANDS)
+        desired = picker_commands()
         bot_instance.get_my_commands = AsyncMock(return_value=desired)
         bot_instance.set_my_commands = AsyncMock()
         bot_instance.delete_my_commands = AsyncMock()
@@ -1224,7 +1225,7 @@ class TestSyncCommands:
         """Old scoped commands (private/group) are deleted on sync."""
         from aiogram.types import BotCommand
 
-        from ductor_bot.messenger.telegram.app import _BOT_COMMANDS
+        from ductor_bot.messenger.telegram.menu import picker_commands
 
         tg_bot, bot_instance = _make_tg_bot()
         legacy = [BotCommand(command="old", description="legacy")]
@@ -1232,7 +1233,7 @@ class TestSyncCommands:
         async def _get_my_commands(**kwargs: object) -> list[BotCommand]:
             if kwargs.get("scope"):
                 return legacy
-            return list(_BOT_COMMANDS)
+            return picker_commands()
 
         bot_instance.get_my_commands = AsyncMock(side_effect=_get_my_commands)
         bot_instance.set_my_commands = AsyncMock()
@@ -1245,17 +1246,17 @@ class TestSyncCommands:
 
     async def test_updates_when_order_changes(self) -> None:
         """Reordering commands triggers an update (not just content diff)."""
-        from ductor_bot.messenger.telegram.app import _BOT_COMMANDS
+        from ductor_bot.messenger.telegram.menu import picker_commands
 
         tg_bot, bot_instance = _make_tg_bot()
-        reversed_cmds = list(reversed(_BOT_COMMANDS))
+        reversed_cmds = list(reversed(picker_commands()))
         bot_instance.get_my_commands = AsyncMock(return_value=reversed_cmds)
         bot_instance.set_my_commands = AsyncMock()
         bot_instance.delete_my_commands = AsyncMock()
 
         await tg_bot._sync_commands()
 
-        bot_instance.set_my_commands.assert_called_once_with(_BOT_COMMANDS)
+        bot_instance.set_my_commands.assert_called_once_with(picker_commands())
 
 
 # ---------------------------------------------------------------------------

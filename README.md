@@ -370,6 +370,9 @@ This is **hot-reloadable** — change the language without restarting the bot.
 
 | Command | Description |
 |---|---|
+| `/start` | Show the Telegram welcome, provider status and quick actions |
+| `/menu` | Open the Telegram menu in the current chat or topic |
+| `/help` | View the command reference, including commands hidden from the Telegram picker |
 | `/model` | Interactive model/provider selector |
 | `/effort` | Reasoning effort for the current chat/topic (Claude & Codex) |
 | `/new` | Reset the configured default-provider session for this chat/topic |

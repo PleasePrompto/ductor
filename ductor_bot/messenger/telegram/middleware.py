@@ -51,6 +51,8 @@ QuickCommandHandler = Callable[[int, "Message"], Awaitable[bool]]
 
 QUICK_COMMANDS: frozenset[str] = frozenset(
     {
+        "/menu",
+        "/help",
         "/status",
         "/memory",
         "/cron",

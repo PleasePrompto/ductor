@@ -276,16 +276,26 @@ unknown_action = "Tindakan tidak dikenal. Daftar cron disegarkan."
 
 # -- Welcome (Telegram) -------------------------------------------------------
 
+[menu]
+home = "Menu"
+open = "Buka menu"
+model = "Model"
+effort = "Penalaran"
+showfiles = "Berkas"
+status = "Status"
+sessions = "Sesi"
+tasks = "Tugas"
+cron = "Jadwal"
+help = "Bantuan"
+close = "Tutup"
+start = "Sambutan"
+where = "Lihat grup"
+leave = "Keluar dari grup"
+
 [welcome]
 header = "**Selamat datang di ductor{name}!**"
-tagline = """\
-Deploy dari saku Anda. Otomatisasi dari sofa Anda.
-Claude Code, Codex & Gemini -- langsung dari Telegram."""
-hint_model = "/model — ganti model"
-hint_info = "/info — dokumen & tautan"
-hint_help = "/help — semua perintah"
-
-no_auth = "Belum ada CLI yang terautentikasi. Jalankan `claude auth`, `codex auth`, atau autentikasi di `gemini` untuk memulai."
+tagline = "Kirim tugas di sini. Gunakan /menu untuk memilih model, membuka berkas, atau melihat progres."
+no_auth = "Masuk ke CLI yang didukung di server, lalu kirim /start lagi."
 auth_line = "{providers} terautentikasi.\nModel: **{model}**"
 
 btn_know = "Ayo saling mengenal!"
@@ -310,7 +320,7 @@ Kemudian tanya siapa aku dan apa yang perlu kubantuan."""
 [info]
 header = "**ductor**"
 version = "Versi: `{version}`"
-telegram_description = "Agen AI coding (Claude, Codex, Gemini) di Telegram.\nSesi bernama, memori persisten, cron job, webhook, streaming langsung."
+telegram_description = "Claude Code, Codex, Gemini, Antigravity, dan Grok Build di Telegram. Kelola obrolan, berkas, dan tugas terjadwal lewat /menu."
 matrix_description = "Agen AI coding (Claude, Codex, Gemini) di Matrix.\nSesi bernama, memori persisten, cron job, webhook, streaming langsung."
 slack_description = "Agen AI coding (Claude, Codex, Gemini) di Slack.\nSesi bernama, memori persisten, cron job, webhook, streaming langsung."
 

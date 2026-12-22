@@ -295,7 +295,9 @@ async def test_start_upload_and_caption_fallback(api, provider, reject_caption):
     assert len(api.requests("sendMessage")) == int(reject_caption)
     keyboard = api.messages[-1]["reply_markup"]["inline_keyboard"]
     assert keyboard
-    assert all(0 < len(b["callback_data"].encode()) <= 64 for row in keyboard for b in row)
+    assert all(
+        b.get("url") or 0 < len(b["callback_data"].encode()) <= 64 for row in keyboard for b in row
+    )
     provider.assert_not_awaited()
 
 
@@ -381,3 +383,64 @@ async def test_stop_interrupts_active_cli_without_waiting_for_chat_lock(api, pro
     assert len(api.messages) == 1
     assert "late result" not in api.messages[0]["text"]
     provider.assert_awaited_once()
+
+
+def _click(number: int, message: dict, data: str) -> dict:
+    return {
+        "update_id": number,
+        "callback_query": {
+            "id": str(number),
+            "chat_instance": "local",
+            "message": message,
+            "data": data,
+            "from": _USER,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("command", "edit"), [("/start", "editMessageCaption"), ("/menu", "editMessageText")]
+)
+async def test_menu_navigation_on_photo_and_text(api, provider, command, edit):
+    await api.dispatch(_message(1, command, chat=_GROUP, topic=11))
+    menu = api.messages[-1]
+    assert menu["message_thread_id"] == 11
+    await api.dispatch(_click(2, menu, "menu:help"))
+    assert "/stop" in api.requests(edit)[0].get("caption", api.requests(edit)[0].get("text"))
+    assert len(api.messages) == 1
+    await api.dispatch(_click(3, menu, "menu:home"))
+    assert len(api.requests(edit)) == 2
+    await api.dispatch(_click(4, menu, "menu:close"))
+    assert "reply_markup" not in menu
+    await api.dispatch(_click(5, menu, "menu:status"))
+    assert len(api.messages) == 1
+    provider.assert_not_awaited()
+
+
+async def test_menu_rejects_forged_callbacks_and_never_prompts_the_cli(api, provider):
+    async with api.bot.sequential.get_lock(42):
+        await api.dispatch(_message(1, "/menu"))
+    menu = api.messages[-1]
+    for number, action in enumerate(
+        ("menu:restart", "menu:new", "upg:yes:123", "w:2", "free text"), 2
+    ):
+        await api.dispatch(_click(number, menu, action))
+    assert len(api.messages) == 1
+    assert len(api.requests("answerCallbackQuery")) == 5
+    assert not api.requests("editMessageText")
+    provider.assert_not_awaited()
+
+
+async def test_menu_shortcuts_stay_in_the_topic_and_use_registered_commands(api, provider):
+    await api.dispatch(_message(1, "/menu", chat=_GROUP, topic=11))
+    menu = api.messages[-1]
+    rows = menu["reply_markup"]["inline_keyboard"]
+    actions = [b["callback_data"] for row in rows for b in row if "callback_data" in b]
+    for number, data in enumerate(actions, 2):
+        if data in {"menu:help", "menu:close"}:
+            continue
+        count = len(api.messages)
+        await api.dispatch(_click(number, menu, data))
+        assert len(api.messages) == count + 1, data
+        assert api.messages[-1]["message_thread_id"] == 11
+    provider.assert_not_awaited()
