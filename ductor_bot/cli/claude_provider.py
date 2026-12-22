@@ -126,14 +126,16 @@ class ClaudeCodeCLI(BaseCLI):
                 continue_session,
                 append_prompt_file=self._append_arg_path(append_file),
             )
-            exec_cmd, use_cwd = docker_wrap(cmd, self._config, interactive=_IS_WINDOWS)
-            _log_cmd(exec_cmd)
-            return await run_oneshot_subprocess(
-                config=self._config,
-                spec=SubprocessSpec(exec_cmd, use_cwd, prompt, timeout_seconds, timeout_controller),
-                parse_output=_parse_response,
-                provider_label="CLI",
-            )
+            with docker_wrap(cmd, self._config, interactive=_IS_WINDOWS) as (exec_cmd, use_cwd):
+                _log_cmd(exec_cmd)
+                return await run_oneshot_subprocess(
+                    config=self._config,
+                    spec=SubprocessSpec(
+                        exec_cmd, use_cwd, prompt, timeout_seconds, timeout_controller
+                    ),
+                    parse_output=_parse_response,
+                    provider_label="CLI",
+                )
         finally:
             await _cleanup_file(append_file)
 
@@ -175,16 +177,18 @@ class ClaudeCodeCLI(BaseCLI):
                 continue_session,
                 append_prompt_file=self._append_arg_path(append_file),
             )
-            exec_cmd, use_cwd = docker_wrap(cmd, self._config, interactive=_IS_WINDOWS)
-            _log_cmd(exec_cmd, streaming=True)
+            with docker_wrap(cmd, self._config, interactive=_IS_WINDOWS) as (exec_cmd, use_cwd):
+                _log_cmd(exec_cmd, streaming=True)
 
-            async for event in run_streaming_subprocess(
-                config=self._config,
-                spec=SubprocessSpec(exec_cmd, use_cwd, prompt, timeout_seconds, timeout_controller),
-                line_handler=_claude_line_handler,
-                provider_label="CLI",
-            ):
-                yield event
+                async for event in run_streaming_subprocess(
+                    config=self._config,
+                    spec=SubprocessSpec(
+                        exec_cmd, use_cwd, prompt, timeout_seconds, timeout_controller
+                    ),
+                    line_handler=_claude_line_handler,
+                    provider_label="CLI",
+                ):
+                    yield event
         finally:
             await _cleanup_file(append_file)
 

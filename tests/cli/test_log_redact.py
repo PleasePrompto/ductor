@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -182,26 +183,32 @@ async def test_docker_debug_log_masks_embedded_url_credentials(
         paths,
     )
 
+    paths.env_file.write_text(f"api.key={_FAKE_DATABASE_VALUE}\n")
+    env_paths: list[Path] = []
+
     async def mock_exec(*args: str, **_kwargs: object) -> tuple[int, str]:
         command = " ".join(args)
         if "container inspect" in command:
             return 1, ""
+        if args[:2] == ("docker", "run"):
+            assert _FAKE_DATABASE_VALUE not in command
+            path = Path(args[args.index("--env-file") + 1])
+            assert (
+                await asyncio.to_thread(path.read_text)
+            ).strip() == f"api.key={_FAKE_DATABASE_VALUE}"
+            env_paths.append(path)
         return 0, "ok"
 
     with (
         caplog.at_level(logging.DEBUG),
         patch("shutil.which", return_value="/usr/bin/docker"),
         patch.object(manager, "_exec", new=AsyncMock(side_effect=mock_exec)),
-        patch.object(
-            manager,
-            "_env_secret_flags",
-            return_value=["-e", f"api.key={_FAKE_DATABASE_VALUE}"],
-        ),
     ):
         await manager.setup()
 
     assert _FAKE_DATABASE_VALUE not in caplog.text
-    assert "api.key=***" in caplog.text
+    assert len(env_paths) == 1
+    assert not env_paths[0].exists()
 
 
 def test_antigravity_safe_command_redacts_before_truncation() -> None:
