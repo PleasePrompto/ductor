@@ -167,6 +167,8 @@ class Orchestrator:
                 antigravity_cli_parameters=tuple(config.cli_parameters.antigravity),
                 grok_cli_parameters=tuple(config.cli_parameters.grok),
                 opencode_cli_parameters=tuple(config.cli_parameters.opencode),
+                omp_models=tuple(config.omp_models.items()),
+                omp_allow_tools=config.omp_allow_tools,
                 agent_name=agent_name,
                 interagent_port=interagent_port,
                 transcribe_command=config.transcription.audio_command,
@@ -822,6 +824,8 @@ class Orchestrator:
                     antigravity_cli_parameters=tuple(config.cli_parameters.antigravity),
                     grok_cli_parameters=tuple(config.cli_parameters.grok),
                     opencode_cli_parameters=tuple(config.cli_parameters.opencode),
+                    omp_models=tuple(config.omp_models.items()),
+                    omp_allow_tools=config.omp_allow_tools,
                     transcribe_command=config.transcription.audio_command,
                     video_transcribe_command=config.transcription.video_command,
                 )

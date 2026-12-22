@@ -118,6 +118,8 @@ class CLIServiceConfig:
     antigravity_cli_parameters: tuple[str, ...] = ()
     grok_cli_parameters: tuple[str, ...] = ()
     opencode_cli_parameters: tuple[str, ...] = ()
+    omp_models: tuple[tuple[str, str], ...] = ()
+    omp_allow_tools: bool = False
     agent_name: str = "main"
     interagent_port: int = 8799
     # External transcription hooks (#66) — empty strings keep built-in strategies.
@@ -128,17 +130,15 @@ class CLIServiceConfig:
 
     def cli_parameters_for_provider(self, provider: str) -> list[str]:
         """Return CLI parameters for the given provider."""
-        if provider == "codex":
-            return list(self.codex_cli_parameters)
-        if provider == "gemini":
-            return list(self.gemini_cli_parameters)
-        if provider == "antigravity":
-            return list(self.antigravity_cli_parameters)
-        if provider == "grok":
-            return list(self.grok_cli_parameters)
-        if provider == "opencode":
-            return list(self.opencode_cli_parameters)
-        return list(self.claude_cli_parameters)
+        parameters = {
+            "codex": self.codex_cli_parameters,
+            "gemini": self.gemini_cli_parameters,
+            "antigravity": self.antigravity_cli_parameters,
+            "grok": self.grok_cli_parameters,
+            "opencode": self.opencode_cli_parameters,
+            "omp": (),
+        }
+        return list(parameters.get(provider, self.claude_cli_parameters))
 
 
 class CLIService:
@@ -397,6 +397,8 @@ class CLIService:
         # (mirrors model_override or default_model).
         effort = request.effort_override or self._config.reasoning_effort
 
+        if provider == "omp":
+            model = dict(self._config.omp_models).get(model, "")
         if provider == "codex" and self._config.codex_local_models:
             local = dict(self._config.codex_local_models).get(model)
             if local:
@@ -450,6 +452,7 @@ class CLIService:
                 transport=request.transport,
                 process_label=request.process_label,
                 cli_parameters=params,
+                omp_allow_tools=self._config.omp_allow_tools,
                 agent_name=self._config.agent_name,
                 interagent_port=self._config.interagent_port,
                 transcribe_command=self._config.transcribe_command,

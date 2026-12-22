@@ -17,10 +17,13 @@ from ductor_bot.config import (
     CLAUDE_SUPPORTED_EFFORTS,
     GROK_MODELS,
     GROK_SUPPORTED_EFFORTS,
+    OMP_SUPPORTED_EFFORTS,
     get_gemini_models,
 )
 
-_TASK_PROVIDERS: frozenset[str] = frozenset({"claude", "codex", "gemini", "grok", "opencode"})
+_TASK_PROVIDERS: frozenset[str] = frozenset(
+    {"claude", "codex", "gemini", "grok", "opencode", "omp"}
+)
 
 
 def _looks_like_gemini_model(model: str) -> bool:
@@ -116,9 +119,14 @@ def _resolve_reasoning_effort(
         return _static_effort(
             requested_effort, CLAUDE_SUPPORTED_EFFORTS, "Claude", model, explicit=explicit
         )
-    if provider == "grok":
+    if provider in ("grok", "omp"):
+        supported = OMP_SUPPORTED_EFFORTS if provider == "omp" else GROK_SUPPORTED_EFFORTS
         return _static_effort(
-            requested_effort, GROK_SUPPORTED_EFFORTS, "Grok", model, explicit=explicit
+            requested_effort,
+            supported,
+            "Oh My Pi" if provider == "omp" else "Grok",
+            model,
+            explicit=explicit,
         )
 
     if provider == "codex" and codex_cache:
@@ -175,7 +183,20 @@ def resolve_cli_config(
     # 2. Resolve model
     model = overrides.model or base_config.model
 
-    if provider == "codex" and model in base_config.codex_local_models:
+    if provider == "omp":
+        if (
+            model not in base_config.omp_models
+            or overrides.cli_parameters
+            or base_config.docker.enabled
+        ):
+            raise DuctorError(
+                "OMP jobs require a configured alias, host execution and no extra flags"
+            )
+        model = base_config.omp_models[model]
+        reasoning_effort = _resolve_reasoning_effort(
+            provider, model, overrides, base_config, codex_cache
+        )
+    elif provider == "codex" and model in base_config.codex_local_models:
         model = base_config.codex_local_models[model]
         reasoning_effort = ""
     else:

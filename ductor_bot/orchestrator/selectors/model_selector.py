@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ductor_bot.cli.auth import AuthStatus, check_all_auth
+from ductor_bot.cli.auth import check_all_auth, provider_available
 from ductor_bot.cli.opencode_aliases import shorten_opencode_model_id
 from ductor_bot.config import (
     ANTIGRAVITY_MODELS_ORDERED,
@@ -17,6 +17,7 @@ from ductor_bot.config import (
     CLAUDE_SUPPORTED_EFFORTS,
     CODEX_SUPPORTED_EFFORTS_FALLBACK,
     GROK_SUPPORTED_EFFORTS,
+    OMP_SUPPORTED_EFFORTS,
     get_antigravity_models,
     get_gemini_models,
     get_grok_models_ordered,
@@ -118,10 +119,13 @@ def _supported_efforts(orch: Orchestrator, model_id: str) -> tuple[str, ...]:
     rejected. Other providers don't use reasoning effort.
     """
     provider = orch.models.provider_for(model_id)
-    if provider == "claude":
-        return CLAUDE_SUPPORTED_EFFORTS
-    if provider == "grok":
-        return GROK_SUPPORTED_EFFORTS
+    static = {
+        "claude": CLAUDE_SUPPORTED_EFFORTS,
+        "grok": GROK_SUPPORTED_EFFORTS,
+        "omp": OMP_SUPPORTED_EFFORTS,
+    }
+    if provider in static:
+        return static[provider]
     if provider == "codex":
         if model_id in orch.config.codex_local_models:
             return ()
@@ -148,7 +152,7 @@ def _validate_reasoning_effort(
     """
     if not reasoning_effort:
         return None
-    if orch.models.provider_for(model_id) not in ("codex", "claude", "grok"):
+    if orch.models.provider_for(model_id) not in ("codex", "claude", "grok", "omp"):
         return None
 
     supported = _supported_efforts(orch, model_id)
@@ -235,14 +239,7 @@ async def model_selector_start(
     """
     auth = await asyncio.to_thread(check_all_auth, orch.config.claude_account_dir)
     authed = [
-        name
-        for name, res in auth.items()
-        if res.is_authenticated
-        or (
-            name == "codex"
-            and res.status == AuthStatus.INSTALLED
-            and orch.config.codex_local_models
-        )
+        name for name, result in auth.items() if provider_available(orch.config, name, result)
     ]
 
     header = await _status_line(orch, key)
@@ -258,7 +255,11 @@ async def model_selector_start(
             orch._observers.codex_cache_obs.get_cache() if orch._observers.codex_cache_obs else None
         )
         return await _build_model_step(
-            provider, header, codex_cache, tuple(orch.config.codex_local_models)
+            provider,
+            header,
+            codex_cache,
+            tuple(orch.config.codex_local_models),
+            tuple(orch.config.omp_models),
         )
 
     buttons: list[Button] = []
@@ -274,6 +275,8 @@ async def model_selector_start(
         buttons.append(Button(text="GROK BUILD", callback_data="ms:p:grok"))
     if "opencode" in authed:
         buttons.append(Button(text="OPENCODE", callback_data="ms:p:opencode"))
+    if "omp" in authed:
+        buttons.append(Button(text="OH MY PI", callback_data="ms:p:omp"))
 
     provider_rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
     keyboard = ButtonGrid(rows=provider_rows)
@@ -344,6 +347,7 @@ async def handle_model_callback(  # noqa: PLR0911
             await _status_line(orch, key),
             codex_cache,
             tuple(orch.config.codex_local_models),
+            tuple(orch.config.omp_models),
         )
 
     if action == "m":
@@ -460,6 +464,8 @@ async def switch_model(
 
     Shared by ``/model <name>`` text command and the wizard callbacks.
     """
+    if orch.models.provider_for(model_id) == "omp" and model_id not in orch.config.omp_models:
+        return t("model.unknown_action")
     is_topic = key.topic_id is not None
     active_session = await orch._sessions.get_active(key)
 
@@ -603,14 +609,18 @@ async def _build_model_step(
     header: str,
     codex_cache: CodexModelCache | None = None,
     local_models: tuple[str, ...] = (),
+    omp_models: tuple[str, ...] = (),
 ) -> SelectorResponse:
     """Build the model selection keyboard for a provider."""
-    if provider in ("claude", "grok"):
+    if provider in ("claude", "grok", "omp"):
         if provider == "claude":
             buttons = [
                 Button(text=m.upper(), callback_data=f"ms:m:{m}") for m in CLAUDE_MODELS_ORDERED
             ]
             prompt = t("model.select_claude")
+        elif provider == "omp":
+            buttons = [Button(text=m, callback_data=f"ms:m:{m}") for m in omp_models]
+            prompt = t("model.select_omp")
         else:
             buttons = [Button(text=m, callback_data=f"ms:m:{m}") for m in get_grok_models_ordered()]
             prompt = t("model.select_grok")

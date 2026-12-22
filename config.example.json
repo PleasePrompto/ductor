@@ -4,6 +4,8 @@
     "provider": "claude",
     "model": "sonnet",
     "codex_local_models": {},
+    "omp_models": {},
+    "omp_allow_tools": false,
     "language": "en",
     "ductor_home": "~/.ductor",
     "user_timezone": "Europe/Berlin",

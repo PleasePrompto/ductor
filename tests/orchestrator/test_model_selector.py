@@ -1583,3 +1583,21 @@ async def test_local_codex_model_without_cloud_login(orch: Orchestrator) -> None
     assert orch.config.provider == "codex"
     await handle_model_callback(orch, key, "ms:m:local-stale")
     assert orch.config.model == "local-dev"
+
+
+async def test_omp_menu_lists_only_configured_aliases_and_rejects_stale_clicks(
+    orch: Orchestrator,
+) -> None:
+    key = SessionKey(chat_id=1)
+    orch.config.omp_models = {"omp-lab": "lab/model"}
+    with _patch_auth({"omp": AuthResult("omp", AuthStatus.INSTALLED)}):
+        response = await model_selector_start(orch, key)
+    assert response.buttons is not None
+    callback = response.buttons.rows[0][0].callback_data
+    assert callback == "ms:m:omp-lab"
+    efforts = await handle_model_callback(orch, key, callback)
+    assert efforts.buttons is not None
+    await handle_model_callback(orch, key, "ms:r:medium:omp-lab")
+    assert (orch.config.provider, orch.config.model) == ("omp", "omp-lab")
+    await handle_model_callback(orch, key, "ms:r:medium:omp-forged")
+    assert orch.config.model == "omp-lab"

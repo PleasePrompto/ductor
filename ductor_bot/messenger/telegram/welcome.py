@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ductor_bot.cli.auth import provider_available
 from ductor_bot.i18n import t
 
 if TYPE_CHECKING:
@@ -58,6 +59,12 @@ def _build_auth_block(auth_results: dict[str, AuthResult], config: AgentConfig) 
         for key, label in _PROVIDERS.items()
         if key in auth_results and auth_results[key].is_authenticated
     ]
+    if (
+        config.provider == "omp"
+        and "omp" in auth_results
+        and provider_available(config, "omp", auth_results["omp"])
+    ):
+        return "Oh My Pi · " + t("model.current", model=config.model)
     if not providers:
         return t("welcome.no_auth")
     model = config.model.capitalize() if config.provider == "claude" else config.model
