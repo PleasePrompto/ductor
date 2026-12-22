@@ -19,6 +19,7 @@ from ductor_bot.messenger.telegram.topic import get_session_key, get_thread_id
 if TYPE_CHECKING:
     from aiogram.types import Message, User
 
+    from ductor_bot.config import AgentConfig
     from ductor_bot.messenger.telegram.app import TelegramBot
 
 logger = logging.getLogger(__name__)
@@ -74,21 +75,28 @@ def help_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[_button("home"), _button("close")]])
 
 
-def help_text(access: MenuAccess = "public") -> str:
+def help_text(access: MenuAccess = "public", *, config: AgentConfig | None = None) -> str:
     """The full reference stays available even if a command is hidden in the picker."""
     descriptions = dict(get_bot_commands() + get_multiagent_sub_commands())
     descriptions.update(
         files=descriptions["showfiles"],
         skills=t("skills.help"),
         account=t("menu.account"),
+        persona=t("persona.label"),
+        repo=t("project.label"),
         menu=t("menu.open"),
         start=t("menu.start"),
         sessions=t("menu.sessions"),
         where=t("menu.where"),
         leave=t("menu.leave"),
     )
-    private = ("skills",) if access != "public" else ()
+    private: tuple[str, ...] = ("skills",) if access != "public" else ()
     accounts = ("account",) if access == "account" else ()
+    if access != "public" and config:
+        if config.personas:
+            private += ("persona",)
+        if config.project_picker_enabled:
+            private += ("repo",)
     sections = (
         (
             "daily",
@@ -99,11 +107,12 @@ def help_text(access: MenuAccess = "public") -> str:
         ("browse", ("files", *private, "where", "leave", "info", "start", "help")),
         ("maintenance", (*accounts, "diagnose", "upgrade", "restart")),
     )
+    aliases = {"files": "/files · /showfiles", "repo": "/repo · /folder"}
     blocks = [t("help.header")]
     for category, commands in sections:
         lines = [f"**{t(f'help.cat_{category}')}**"]
         for cmd in commands:
-            label = "/files · /showfiles" if cmd == "files" else f"/{cmd}"
+            label = aliases.get(cmd, f"/{cmd}")
             lines.append(f"{label} — {descriptions[cmd]}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
@@ -117,7 +126,9 @@ async def menu_text(bot: TelegramBot, message: Message) -> str:
 
 
 async def _edit_page(bot: TelegramBot, message: Message, action: str, access: MenuAccess) -> None:
-    text = help_text(access) if action == "help" else await menu_text(bot, message)
+    text = (
+        help_text(access, config=bot.config) if action == "help" else await menu_text(bot, message)
+    )
     keyboard = help_keyboard() if action == "help" else menu_keyboard(access)
     html = markdown_to_telegram_html(text)
     if message.caption is None or len(text) <= CAPTION_LIMIT:

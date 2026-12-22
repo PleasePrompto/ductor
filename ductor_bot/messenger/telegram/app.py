@@ -783,7 +783,7 @@ class TelegramBot:
         await send_rich(
             self._bot,
             message.chat.id,
-            help_text(menu_access(self, message, message.from_user)),
+            help_text(menu_access(self, message, message.from_user), config=self._config),
             SendRichOpts(
                 reply_to_message_id=message.message_id,
                 thread_id=get_thread_id(message),

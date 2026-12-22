@@ -3,6 +3,7 @@
 # -- Session management -------------------------------------------------------
 
 [persona]
+label = "Peran Claude"
 choose = "Pilih peran Claude untuk percakapan ini."
 none = "Tanpa peran"
 selected = "Peran Claude untuk percakapan ini: {name}."
@@ -13,6 +14,7 @@ busy = "Agen sedang sibuk. Coba lagi nanti."
 expired = "Pilihan kedaluwarsa. Buka kembali menu."
 
 [project]
+label = "Proyek topik"
 choose = "Pilih proyek untuk topik ini. Mengganti folder akan memulai sesi baru untuk semua penyedia."
 workspace = "Ruang kerja bersama"
 failed = "Proyek tidak tersedia. Pilih lagi dengan /repo."

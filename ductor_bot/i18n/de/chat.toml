@@ -4,6 +4,7 @@
 # -- Session-Verwaltung --------------------------------------------------------
 
 [persona]
+label = "Claude-Rolle"
 choose = "Wähle die Claude-Rolle für diese Unterhaltung."
 none = "Keine Rolle"
 selected = "Claude-Rolle für diese Unterhaltung: {name}."
@@ -14,6 +15,7 @@ busy = "Der Agent arbeitet noch. Versuche es danach erneut."
 expired = "Auswahl abgelaufen. Öffne das Menü erneut."
 
 [project]
+label = "Themenprojekt"
 choose = "Wähle ein Projekt für dieses Thema. Ein Ordnerwechsel startet neue Sitzungen bei allen Anbietern."
 workspace = "Gemeinsamer Arbeitsbereich"
 failed = "Projekt nicht verfügbar. Wähle über /repo erneut."

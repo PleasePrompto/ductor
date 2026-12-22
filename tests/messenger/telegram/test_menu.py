@@ -51,3 +51,19 @@ def test_menu_is_compact_and_keeps_commands_discoverable(language, monkeypatch):
     for cmd, _description in get_bot_commands():
         assert cmd in picker or cmd in actions
         assert f"/{cmd} " in reference
+
+
+def test_private_help_mentions_only_enabled_setup_commands() -> None:
+    from ductor_bot.config import AgentConfig
+
+    config = AgentConfig(
+        allowed_user_ids=[1],
+        telegram_operator_ids=[1],
+        personas={"writer": "Explain key terms."},
+        project_picker_enabled=True,
+        project_roots={"work": "~/work"},
+    )
+    for command in ("/persona", "/repo", "/folder"):
+        assert command in help_text("private", config=config)
+        assert command not in help_text("public", config=config)
+        assert command not in help_text("private", config=AgentConfig())

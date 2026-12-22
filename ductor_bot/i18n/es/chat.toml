@@ -4,6 +4,7 @@
 # -- Gestión de sesiones -------------------------------------------------------
 
 [persona]
+label = "Rol de Claude"
 choose = "Elige el rol de Claude para esta conversación."
 none = "Sin rol"
 selected = "Rol de Claude para esta conversación: {name}."
@@ -14,6 +15,7 @@ busy = "El agente está ocupado. Inténtalo cuando termine."
 expired = "La selección ha caducado. Abre el menú de nuevo."
 
 [project]
+label = "Proyecto del tema"
 choose = "Elige un proyecto para este tema. Cambiar de carpeta inicia sesiones nuevas con todos los proveedores."
 workspace = "Espacio compartido"
 failed = "Proyecto no disponible. Elige otro con /repo."

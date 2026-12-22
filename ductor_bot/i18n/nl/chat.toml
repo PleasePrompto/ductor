@@ -4,6 +4,7 @@
 # -- Sessiebeheer -----------------------------------------------------------------
 
 [persona]
+label = "Claude-rol"
 choose = "Kies een Claude-rol voor dit gesprek."
 none = "Geen rol"
 selected = "Claude-rol voor dit gesprek: {name}."
@@ -14,6 +15,7 @@ busy = "De agent is bezig. Probeer het later opnieuw."
 expired = "Selectie verlopen. Open het menu opnieuw."
 
 [project]
+label = "Onderwerpproject"
 choose = "Kies een project voor dit onderwerp. Bij een mapwissel beginnen alle providers met een nieuwe sessie."
 workspace = "Gedeelde werkruimte"
 failed = "Project niet beschikbaar. Kies opnieuw met /repo."

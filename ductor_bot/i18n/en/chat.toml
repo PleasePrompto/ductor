@@ -3,6 +3,7 @@
 # -- Session management -------------------------------------------------------
 
 [persona]
+label = "Claude role"
 choose = "Choose a Claude persona for this conversation."
 none = "No persona"
 selected = "Claude role for this conversation: {name}."
@@ -13,6 +14,7 @@ busy = "The agent is busy. Try again when it finishes."
 expired = "Selection expired. Reopen the menu."
 
 [project]
+label = "Topic project"
 choose = "Choose a project for this topic. Changing the folder starts fresh provider sessions."
 workspace = "Shared workspace"
 failed = "The project is unavailable. Open /repo and choose again."

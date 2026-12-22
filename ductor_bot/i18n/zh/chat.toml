@@ -3,6 +3,7 @@
 # -- Session management -------------------------------------------------------
 
 [persona]
+label = "Claude 角色"
 choose = "为本次对话选择 Claude 角色。"
 none = "不使用角色"
 selected = "本次对话的 Claude 角色：{name}。"
@@ -13,6 +14,7 @@ busy = "代理正忙，请稍后重试。"
 expired = "选择已过期。请重新打开菜单。"
 
 [project]
+label = "话题项目"
 choose = "为此话题选择项目。更换目录后，所有提供商都将开始新会话。"
 workspace = "共享工作区"
 failed = "项目不可用。请使用 /repo 重新选择。"
