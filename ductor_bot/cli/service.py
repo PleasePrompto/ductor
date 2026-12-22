@@ -46,6 +46,7 @@ class _StreamCallbacks:
         on_thinking: Callable[[str], Awaitable[None]] | None,
         on_tool: _ToolCallback | None,
         on_status: Callable[[str | None], Awaitable[None]] | None,
+        *,
         on_reasoning: Callable[[str], Awaitable[None]] | None = None,
         on_compact_boundary: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
@@ -168,7 +169,9 @@ class CLIService:
 
     def update_default_model(self, model: str) -> None:
         """Update the default model after /model switch."""
-        self._config = replace(self._config, default_model=model)
+        self._config = replace(
+            self._config, default_model=model, provider=self._models.provider_for(model)
+        )
 
     def update_reasoning_effort(self, effort: str) -> None:
         """Update the default reasoning effort after wizard selection."""
@@ -218,6 +221,7 @@ class CLIService:
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_activity: _ToolCallback | None = None,
         on_system_status: Callable[[str | None], Awaitable[None]] | None = None,
+        *,
         on_reasoning_delta: Callable[[str], Awaitable[None]] | None = None,
         on_compact_boundary: Callable[[], Awaitable[None]] | None = None,
     ) -> AgentResponse:
@@ -238,8 +242,8 @@ class CLIService:
             on_thinking_delta,
             on_tool_activity,
             on_system_status,
-            on_reasoning_delta,
-            on_compact_boundary,
+            on_reasoning=on_reasoning_delta,
+            on_compact_boundary=on_compact_boundary,
         )
 
         try:
@@ -360,7 +364,9 @@ class CLIService:
         if request.provider_override:
             return request.provider_override, request.model_override or ""
         model = request.model_override or self._config.default_model
-        return self._models.provider_for(model), model
+        return self._models.resolve_provider(
+            model, default_model=self._config.default_model, provider=self._config.provider
+        ), model
 
     def _make_cli(self, request: AgentRequest) -> BaseCLI:
         """Create a BaseCLI instance for the given request."""
@@ -395,6 +401,7 @@ class CLIService:
             CLIConfig(
                 provider=provider,
                 working_dir=working_dir,
+                workspace=self._config.working_dir,
                 model=model,
                 system_prompt=request.system_prompt,
                 append_system_prompt=append_prompt,

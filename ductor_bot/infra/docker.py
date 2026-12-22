@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from ductor_bot.cli._log_redact import redact_cmd_for_log
 from ductor_bot.config import DockerConfig
+from ductor_bot.infra.env_secrets import docker_env_file
 from ductor_bot.workspace.paths import DuctorPaths
 
 if TYPE_CHECKING:
@@ -393,30 +394,17 @@ class DockerManager:
         # User-defined project mounts.
         cmd += _build_user_mount_flags(self._config.mounts)
 
-        # User secrets from .env (never override existing host vars).
-        cmd += self._env_secret_flags()
-
-        cmd.append(image)
-
         logger.info("Starting Docker container '%s' from image '%s'", name, image)
-        logger.debug("docker run cmd: %s", " ".join(redact_cmd_for_log(cmd)))
-        rc, output = await self._exec(*cmd)
+        with docker_env_file(self._paths.env_file) as secret_flags:
+            cmd.extend([*secret_flags, image])
+            logger.debug("docker run cmd: %s", " ".join(redact_cmd_for_log(cmd)))
+            rc, output = await self._exec(*cmd)
         if rc != 0:
             logger.error("docker run failed:\n%s", output[-2000:])
             return False
 
         logger.info("Container '%s' started successfully", name)
         return True
-
-    def _env_secret_flags(self) -> list[str]:
-        """Return ``-e`` flags for user secrets from ``~/.ductor/.env``."""
-        from ductor_bot.infra.env_secrets import load_env_secrets
-
-        flags: list[str] = []
-        for key, value in load_env_secrets(self._paths.env_file).items():
-            if key not in os.environ:
-                flags += ["-e", f"{key}={value}"]
-        return flags
 
     async def _exec_stream(
         self,

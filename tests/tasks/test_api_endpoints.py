@@ -6,11 +6,15 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aiohttp import web
 
 from ductor_bot.multiagent.internal_api import InternalAgentAPI
 
 if TYPE_CHECKING:
     from aiohttp.test_utils import TestClient
+
+
+_TEST_HUB = web.AppKey("hub", MagicMock)
 
 
 def _make_task_hub(
@@ -37,7 +41,7 @@ async def api_client(aiohttp_client: object) -> TestClient:
     api = InternalAgentAPI(bus=None, port=0)
     hub = _make_task_hub()
     api.set_task_hub(hub)
-    api._app["_test_hub"] = hub  # Stash for test access
+    api._app[_TEST_HUB] = hub  # Stash for test access
     return await aiohttp_client(api._app)  # type: ignore[return-value]
 
 
@@ -101,7 +105,7 @@ class TestTaskCancel:
 
 class TestTaskDelete:
     async def test_deletes_finished_task(self, api_client: TestClient) -> None:
-        hub = api_client.app["_test_hub"]
+        hub = api_client.app[_TEST_HUB]
         entry = MagicMock()
         entry.parent_agent = "main"
         entry.status = "done"
@@ -117,7 +121,7 @@ class TestTaskDelete:
         assert data["success"] is True
 
     async def test_rejects_running_task(self, api_client: TestClient) -> None:
-        hub = api_client.app["_test_hub"]
+        hub = api_client.app[_TEST_HUB]
         entry = MagicMock()
         entry.parent_agent = "main"
         entry.status = "running"
@@ -131,14 +135,14 @@ class TestTaskDelete:
         assert resp.status == 409
 
     async def test_not_found(self, api_client: TestClient) -> None:
-        hub = api_client.app["_test_hub"]
+        hub = api_client.app[_TEST_HUB]
         hub.registry.get.return_value = None
 
         resp = await api_client.post("/tasks/delete", json={"task_id": "nope"})
         assert resp.status == 404
 
     async def test_unauthorized(self, api_client: TestClient) -> None:
-        hub = api_client.app["_test_hub"]
+        hub = api_client.app[_TEST_HUB]
         entry = MagicMock()
         entry.parent_agent = "main"
         hub.registry.get.return_value = entry

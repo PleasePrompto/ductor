@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncGenerator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -27,6 +26,8 @@ from ductor_bot.cli.stream_events import (
     StreamEvent,
     SystemInitEvent,
 )
+from tests.cli.process_fakes import fake_process as _fake_process
+from tests.cli.process_fakes import fake_streaming_process as _fake_streaming_process
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -63,43 +64,6 @@ def _make_cli(
         **kwargs,
     )
     return ClaudeCodeCLI(cfg)
-
-
-def _fake_process(
-    stdout: bytes = b"",
-    stderr: bytes = b"",
-    returncode: int = 0,
-) -> MagicMock:
-    """Build a mock asyncio.subprocess.Process."""
-    proc = MagicMock(spec=asyncio.subprocess.Process)
-    proc.communicate = AsyncMock(return_value=(stdout, stderr))
-    proc.wait = AsyncMock(return_value=returncode)
-    proc.returncode = returncode
-    proc.pid = 12345
-    proc.kill = MagicMock()
-    proc.stdin = MagicMock()
-    return proc
-
-
-def _fake_streaming_process(
-    lines: list[bytes],
-    stderr: bytes = b"",
-    returncode: int = 0,
-) -> MagicMock:
-    """Build a mock process whose stdout.readline() yields lines then b""."""
-    proc = MagicMock(spec=asyncio.subprocess.Process)
-    proc.pid = 12345
-    proc.returncode = returncode
-    proc.kill = MagicMock()
-    proc.wait = AsyncMock(return_value=returncode)
-    proc.stdin = MagicMock()
-
-    line_iter = iter([*lines, b""])
-    proc.stdout = MagicMock()
-    proc.stdout.readline = AsyncMock(side_effect=lambda: next(line_iter))
-    proc.stderr = MagicMock()
-    proc.stderr.read = AsyncMock(return_value=stderr)
-    return proc
 
 
 async def _collect_stream(
@@ -386,19 +350,11 @@ class TestSend:
     async def test_windows_docker_keeps_stdin_open(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("ductor_bot.cli.claude_provider._IS_WINDOWS", True)
         cli = _make_cli(monkeypatch, docker_container="sandbox-1")
-        wrapped = (["docker", "exec", "-i", "sandbox-1", "claude"], None)
-        response = _parse_response(json.dumps({"result": "OK"}).encode(), b"", 0)
-
-        with (
-            patch("ductor_bot.cli.claude_provider.docker_wrap", return_value=wrapped) as wrap,
-            patch(
-                "ductor_bot.cli.claude_provider.run_oneshot_subprocess",
-                AsyncMock(return_value=response),
-            ),
-        ):
+        proc = _fake_process(stdout=b'{"result":"OK"}')
+        with patch(_EXEC_PATH, return_value=proc) as spawn:
             await cli.send("hello")
 
-        assert wrap.call_args.kwargs["interactive"] is True
+        assert spawn.call_args.args[:3] == ("docker", "exec", "-i")
 
     async def test_stderr_captured_in_response(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cli = _make_cli(monkeypatch)
@@ -582,21 +538,11 @@ class TestSendStreaming:
     ) -> None:
         monkeypatch.setattr("ductor_bot.cli.claude_provider._IS_WINDOWS", True)
         cli = _make_cli(monkeypatch, docker_container="sandbox-1")
-        wrapped = (["docker", "exec", "-i", "sandbox-1", "claude"], None)
-
-        async def _empty_stream(
-            *_args: object, **_kwargs: object
-        ) -> AsyncGenerator[StreamEvent, None]:
-            if False:
-                yield ResultEvent(type="result")
-
-        with (
-            patch("ductor_bot.cli.claude_provider.docker_wrap", return_value=wrapped) as wrap,
-            patch("ductor_bot.cli.claude_provider.run_streaming_subprocess", _empty_stream),
-        ):
+        proc = _fake_streaming_process([], returncode=0)
+        with patch(_EXEC_PATH, return_value=proc) as spawn:
             await _collect_stream(cli)
 
-        assert wrap.call_args.kwargs["interactive"] is True
+        assert spawn.call_args.args[:3] == ("docker", "exec", "-i")
 
     async def test_stderr_truncated_at_500_chars(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cli = _make_cli(monkeypatch)

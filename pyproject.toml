@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.28.0"]
+requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -32,47 +32,47 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "pydantic>=2.12.5",
-    "aiogram>=3.24.0,<4.0.0",
-    "aiohttp>=3.9.0,<4.0.0",
-    "cronsim>=2.7",
-    "pyyaml>=6.0.3",
-    "rich>=14.3.2",
+    "pydantic>=2.14.4",
+    "aiogram>=3.34.0,<4.0.0",
+    "aiohttp>=3.14.5,<4.0.0",
+    "cronsim>=2.9",
+    "pyyaml>=6.0.5",
+    "rich>=15.0.0",
     "questionary>=2.1.1",
     "filetype>=1.2.0",
-    "Pillow>=10.0.0",
-    "tzdata>=2024.1",
+    "Pillow>=13.0.0",
+    "tzdata>=2026.6",
 ]
 
 [project.optional-dependencies]
 test = [
-    "pytest>=9.0.2",
-    "pytest-asyncio>=1.3.0",
-    "pytest-aiohttp>=1.1.0",
-    "pytest-cov>=7.0.0",
-    "time-machine>=3.2.0",
-    "pytest-xdist>=3.8.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-aiohttp>=1.1.1",
+    "pytest-cov>=7.1.0",
+    "time-machine>=3.6.0",
+    "pytest-xdist>=3.9.0",
 ]
 lint = [
-    "ruff>=0.15.0",
-    "mypy>=1.19.1",
+    "ruff>=0.17.8",
+    "mypy>=2.5.0",
 ]
 api = [
     "PyNaCl>=1.6.2",
 ]
 matrix = [
-    "matrix-nio>=0.25.0",
+    "matrix-nio>=0.26.0",
 ]
 slack = [
-    "slack-bolt>=1.23.0,<2.0.0",
-    "slack-sdk>=3.37.0,<4.0.0",
+    "slack-bolt>=1.31.2,<2.0.0",
+    "slack-sdk>=3.53.0,<4.0.0",
 ]
 dev = ["ductor[test,lint,api,matrix,slack]"]
 
 [project.urls]
-Homepage = "https://ductor.dev"
+Homepage = "https://github.com/PleasePrompto/ductor"
 Repository = "https://github.com/PleasePrompto/ductor"
-Documentation = "https://ductor.dev"
+Documentation = "https://github.com/PleasePrompto/ductor/blob/main/docs/README.md"
 Issues = "https://github.com/PleasePrompto/ductor/issues"
 Changelog = "https://github.com/PleasePrompto/ductor/releases"
 
@@ -104,6 +104,7 @@ extend-exclude = ["ductor_bot/_home_defaults", ".claude", "config.example.json"]
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
+    "CPY001",  # Copyright and licensing are centralized in LICENSE.
     "E501",
     "W191",
     "COM812",
@@ -202,10 +203,6 @@ module = ["nio.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["slack_bolt.*", "slack_sdk.*"]
-ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
 module = ["PIL.*"]
 ignore_missing_imports = true
 
@@ -216,3 +213,4 @@ ignore_errors = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

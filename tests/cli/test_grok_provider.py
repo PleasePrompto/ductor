@@ -66,8 +66,10 @@ class TestGrokEvents:
             '{"type":"thought","data":"plan"}',
             '{"type":"text","data":"hi"}',
             '{"type":"text","data":"!"}',
-            '{"type":"end","stopReason":"EndTurn","sessionId":"s2",'
-            '"usage":{"input_tokens":1,"total_tokens":5},"num_turns":1,"total_cost_usd":0.01}',
+            (
+                '{"type":"end","stopReason":"EndTurn","sessionId":"s2",'
+                '"usage":{"input_tokens":1,"total_tokens":5},"num_turns":1,"total_cost_usd":0.01}'
+            ),
         ):
             events.extend(parse_grok_stream_line(line))
         assert isinstance(events[0], ThinkingEvent)

@@ -986,3 +986,27 @@ async def test_existing_topic_effort_fixed_when_global_default_changes(
     assert se.reasoning_effort == "low"
     assert sf is not None
     assert sf.reasoning_effort == "high"
+
+
+async def test_custom_model_uses_configured_provider(orch: Orchestrator) -> None:
+    orch._config.provider = "codex"
+    orch._config.model = "sonnet"
+    execute = AsyncMock(return_value=_mock_response())
+    object.__setattr__(orch._cli_service, "execute", execute)
+    await normal(orch, SessionKey(chat_id=1), "Hello")
+    assert execute.await_args.args[0].provider_override == "codex"
+
+
+async def test_unavailable_codex_model_refreshes_without_replaying(orch: Orchestrator) -> None:
+    orch._config.provider = "codex"
+    orch._config.model = "gpt-5.4-mini"
+    cache = MagicMock()
+    cache.refresh = AsyncMock()
+    orch._observers.codex_cache_obs = cache
+    error = "The 'gpt-5.4-mini' model is not supported when using Codex with a ChatGPT account."
+    execute = AsyncMock(return_value=_mock_response(is_error=True, result=error))
+    object.__setattr__(orch._cli_service, "execute", execute)
+    result = await normal(orch, SessionKey(chat_id=1), "Hello")
+    assert "/model" in result.text
+    cache.refresh.assert_awaited_once()
+    execute.assert_awaited_once()

@@ -15,7 +15,7 @@ Provider-agnostic CLI execution layer for Claude Code, Codex, Gemini, Antigravit
 - `claude_provider.py`: Claude subprocess wrapper
 - `codex_provider.py`: Codex subprocess wrapper
 - `gemini_provider.py`: Gemini subprocess wrapper
-- `antigravity_provider.py`: Antigravity (`agy`) subprocess wrapper — always runs on the host, even with the Docker sandbox enabled (the sandbox image ships no `agy` binary or auth state). `agy` has no headless streaming mode (`--print` is one-shot; `--prompt-interactive` needs a TTY), so `send_streaming` reuses the `--print` path. Because `agy --print` silently drops stdout in non-TTY subprocesses (upstream bug `google-antigravity/antigravity-cli#76`), the answer is read back from agy's own transcript (`<home>/.gemini/antigravity-cli/brain/<conv-id>/.system_generated/logs/transcript.jsonl`, the final `PLANNER_RESPONSE` entry — clean, without tool-call narration), with stdout as fallback. `--print <prompt>` is placed last and adjacent (it consumes the next token as its prompt value), and agy is grounded in the per-agent workspace via `--add-dir`
+- `antigravity_provider.py`: Antigravity (`agy`) subprocess wrapper — always runs on the host, even with the Docker sandbox enabled (the sandbox image ships no `agy` binary or auth state). `agy` has no headless streaming mode (`--print` is one-shot; `--prompt-interactive` needs a TTY), so `send_streaming` reuses the `--print` path. Each turn uses only its own stdout. An empty or failed turn reports an error without streaming a partial answer. Conversations can share a directory, so ductor never looks up an answer in the workspace cache or transcript history. Use [agy 1.1.1 or later](https://github.com/google-antigravity/antigravity-cli/issues/76#issuecomment-4950315122) for reliable headless error handling. `--print <prompt>` is placed last and adjacent (it consumes the next token as its prompt value), and agy is grounded in the per-agent workspace via `--add-dir`
 - `grok_provider.py`: Grok Build (`grok`) headless wrapper — oneshot `--output-format json`, streaming `streaming-json`, session `--resume`/`--continue`, long prompts via `--prompt-file`, tool filter via `--tools`/`--disallowed-tools`
 - `stream_events.py`: normalized stream events + Claude stream parser
 - `codex_events.py`: Codex JSONL parser
@@ -242,13 +242,13 @@ Windows uses process-tree termination (`taskkill /F /T`) to avoid orphaned child
 
 ## Docker wrapping
 
-`docker_wrap(cmd, config, extra_env=None, interactive=False)`:
+Keep the `docker_wrap(cmd, config, extra_env=None, interactive=False)` context open through subprocess completion.
 
 - host mode (`config.docker_container == ""`): return original command + resolved local cwd
 - container mode:
   - wraps command as `docker exec ... <container> ...`,
   - injects `DUCTOR_CHAT_ID`, optional `DUCTOR_TOPIC_ID`, `DUCTOR_TRANSPORT`, `DUCTOR_AGENT_NAME`, `DUCTOR_INTERAGENT_PORT`, `DUCTOR_HOME`, `DUCTOR_SHARED_MEMORY_PATH`, `DUCTOR_INTERAGENT_HOST`, and optional transcription hook vars,
   - merges user secrets from `~/.ductor/.env` (never overrides existing vars),
-  - forwards optional env vars via `-e` flags (`extra_env`, overrides `.env`),
+  - sends secrets, optional transcription commands and provider variables in a private `--env-file` (provider overrides take precedence over `.env`),
   - uses `-i` when `interactive=True` (required for stdin-fed providers like Gemini),
   - returns `cwd=None` (execution happens inside container context).

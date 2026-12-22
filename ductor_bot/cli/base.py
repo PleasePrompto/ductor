@@ -8,7 +8,7 @@ import inspect
 import logging
 import sys
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from ductor_bot.cli._log_redact import redact_cmd_for_log
 from ductor_bot.cli.stream_events import StreamEvent
 from ductor_bot.cli.types import CLIResponse, task_id_from_label
+from ductor_bot.infra.env_secrets import docker_env_file
 
 if TYPE_CHECKING:
     from ductor_bot.cli.process_registry import ProcessRegistry
@@ -127,6 +128,20 @@ class CLIConfig:
     # External transcription hooks (#66) — empty strings keep built-in strategies.
     transcribe_command: str = ""
     video_transcribe_command: str = ""
+    # Fixed agent workspace, distinct from a project-specific process cwd.
+    workspace: str | Path | None = None
+
+    @property
+    def ductor_home(self) -> Path:
+        workspace = Path(self.workspace if self.workspace is not None else self.working_dir)
+        return workspace.parent if workspace.name == "workspace" else workspace
+
+    @property
+    def main_home(self) -> Path:
+        home = self.ductor_home
+        if self.agent_name != "main" and home.parent.name == "agents":
+            return home.parent.parent
+        return home
 
 
 _CONTAINER_DUCTOR_MOUNT = "/ductor"
@@ -169,79 +184,59 @@ def _docker_env_flags(
         env_flags += ["-e", f"DUCTOR_TOPIC_ID={config.topic_id}"]
     if task_id := task_id_from_label(config.process_label):
         env_flags += ["-e", f"DUCTOR_TASK_ID={task_id}"]
-    if config.transcribe_command:
-        env_flags += ["-e", f"DUCTOR_TRANSCRIBE_COMMAND={config.transcribe_command}"]
-    if config.video_transcribe_command:
-        env_flags += [
-            "-e",
-            f"DUCTOR_VIDEO_TRANSCRIBE_COMMAND={config.video_transcribe_command}",
-        ]
     return env_flags
 
 
+@contextlib.contextmanager
 def docker_wrap(
     cmd: list[str],
     config: CLIConfig,
     *,
     extra_env: dict[str, str] | None = None,
     interactive: bool = False,
-) -> tuple[list[str], str | None]:
+) -> Iterator[tuple[list[str], str | None]]:
     """Wrap a CLI command for Docker execution if a container is set.
 
     *interactive* adds ``-i`` to keep stdin open (required for providers
     that pipe the prompt via stdin, e.g. Gemini).
 
-    *extra_env* vars are injected as ``-e`` flags into ``docker exec``
-    (set **inside** the container, unlike ``env=`` on the host process).
+    Keep the context open until the client exits so Docker can read
+    its private environment file for this invocation.
     """
-    if config.docker_container:
-        logger.debug("docker_wrap container=%s", config.docker_container)
-        stdin_flag: list[str] = ["-i"] if interactive else []
-        working_dir = Path(config.working_dir)
-        ductor_home = working_dir.parent if working_dir.name == "workspace" else working_dir
+    if not config.docker_container:
+        yield cmd, str(Path(config.working_dir).resolve())
+        return
 
-        # Resolve root ductor home for host → container path mapping.
-        # Sub-agents live at <root>/agents/<name>/; the Docker mount is the root.
-        main_home = ductor_home
-        if main_home.parent.name == "agents":
-            main_home = main_home.parent.parent
+    logger.debug("docker_wrap container=%s", config.docker_container)
+    working_dir = Path(config.working_dir)
+    ductor_home = config.ductor_home
+    main_home = config.main_home
 
-        container_cwd = _to_container_path(working_dir, main_home)
-        container_home = _to_container_path(ductor_home, main_home)
-        container_shared = _to_container_path(main_home / "SHAREDMEMORY.md", main_home)
-
-        # Merge user secrets from .env (low priority — never override).
-        import os
-
-        from ductor_bot.infra.env_secrets import load_env_secrets
-
-        merged_extra = dict(load_env_secrets(main_home / ".env"))
-        # Remove keys already in host env (subprocess inherits docker binary env).
-        for key in list(merged_extra):
-            if key in os.environ:
-                del merged_extra[key]
-        if extra_env:
-            merged_extra.update(extra_env)  # Provider-specific overrides win.
-        extra_env = merged_extra or None
-
-        env_flags = _docker_env_flags(config, container_home, container_shared)
-        if extra_env:
-            for key, value in extra_env.items():
-                env_flags += ["-e", f"{key}={value}"]
-        return (
+    container_cwd = _to_container_path(working_dir, main_home)
+    container_home = _to_container_path(ductor_home, main_home)
+    container_shared = _to_container_path(main_home / "SHAREDMEMORY.md", main_home)
+    flags = _docker_env_flags(config, container_home, container_shared)
+    overrides = dict(extra_env or {})
+    if config.transcribe_command:
+        overrides["DUCTOR_TRANSCRIBE_COMMAND"] = config.transcribe_command
+    if config.video_transcribe_command:
+        overrides["DUCTOR_VIDEO_TRANSCRIBE_COMMAND"] = config.video_transcribe_command
+    with docker_env_file(main_home / ".env", overrides) as secrets:
+        stdin_flag = ["-i"] if interactive else []
+        yield (
             [
                 "docker",
                 "exec",
                 *stdin_flag,
                 "-w",
                 container_cwd,
-                *env_flags,
+                *flags,
+                *secrets,
                 config.docker_container,
                 *cmd,
             ],
             None,
         )
-    return cmd, str(Path(config.working_dir).resolve())
 
 
 def host_path_to_container(host_path: str) -> str | None:
