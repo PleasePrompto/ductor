@@ -2,6 +2,9 @@
 
 # -- Session management -------------------------------------------------------
 
+[managed_topic]
+unavailable = "Topik ini sementara tidak tersedia. Coba lagi nanti."
+
 [account]
 current = "Akun Claude saat ini: {alias}. Pilih akun untuk permintaan bot utama berikutnya."
 selected = "Permintaan Claude berikutnya akan menggunakan {alias}."

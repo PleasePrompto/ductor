@@ -426,7 +426,16 @@ class SkillsConfig(BaseModel):
     sync: SkillSyncProviders = Field(default_factory=SkillSyncProviders)
 
 
-class AgentConfig(BaseModel):
+class ManagedTopicConfig(BaseModel, extra="forbid"):
+    """One explicitly provisioned guest topic bound to a dedicated service account."""
+
+    chat_id: StrictInt = Field(lt=0)
+    topic_id: StrictInt = Field(gt=0)
+    system_user: str
+    allowed_user_ids: list[StrictInt] = Field(min_length=1)
+
+
+class AgentConfig(BaseModel, hide_input_in_errors=True):
     """Top-level configuration loaded from config.json."""
 
     log_level: str = "INFO"
@@ -481,6 +490,7 @@ class AgentConfig(BaseModel):
     file_management_enabled: bool = False
     claude_accounts: dict[str, str] = Field(default_factory=dict)
     claude_account: str = ""
+    managed_topics: list[ManagedTopicConfig] = Field(default_factory=list)
     allowed_group_ids: list[int] = Field(default_factory=list)
     allowed_channel_ids: list[int] = Field(default_factory=list)
     matrix: MatrixConfig = Field(default_factory=MatrixConfig)
@@ -562,7 +572,12 @@ class AgentConfig(BaseModel):
         ):
             msg = "Claude profiles require a configured claude_account and host execution"
             raise ValueError(msg)
-        if not (self.claude_accounts or self.file_management_enabled or self.telegram_operator_ids):
+        if not (
+            self.managed_topics
+            or self.claude_accounts
+            or self.file_management_enabled
+            or self.telegram_operator_ids
+        ):
             return self
         if not self.telegram_operator_ids or any(uid <= 0 for uid in self.telegram_operator_ids):
             msg = "Host management requires explicit positive telegram_operator_ids"
@@ -573,6 +588,25 @@ class AgentConfig(BaseModel):
         if self.transports != ["telegram"] or self.api.enabled or self.webhooks.enabled:
             msg = "Operator mode requires Telegram only, with the direct API and webhooks disabled"
             raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _validate_managed_topics(self) -> AgentConfig:
+        from ductor_bot.topic_worker import distinct_uid
+
+        bindings: set[tuple[int, int]] = set()
+        uids: set[int] = set()
+        for topic in self.managed_topics:
+            if topic.chat_id not in self.allowed_group_ids:
+                raise ValueError("Managed topics require an explicitly allowed group")
+            if any(uid <= 0 or uid in self.allowed_user_ids for uid in topic.allowed_user_ids):
+                raise ValueError("Managed guest IDs must be positive and separate from operators")
+            binding = (topic.chat_id, topic.topic_id)
+            uid = distinct_uid(topic.system_user)
+            if binding in bindings or uid in uids:
+                raise ValueError("Managed topics require unique bindings and service accounts")
+            bindings.add(binding)
+            uids.add(uid)
         return self
 
     @property

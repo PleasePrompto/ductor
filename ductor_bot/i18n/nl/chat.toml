@@ -3,6 +3,9 @@
 
 # -- Sessiebeheer -----------------------------------------------------------------
 
+[managed_topic]
+unavailable = "Dit onderwerp is tijdelijk niet beschikbaar. Probeer het later opnieuw."
+
 [account]
 current = "Huidig Claude-account: {alias}. Kies een account voor toekomstige verzoeken van de hoofdbot."
 selected = "Nieuwe Claude-verzoeken gebruiken {alias}."

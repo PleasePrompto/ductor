@@ -3,6 +3,9 @@
 
 # -- Session-Verwaltung --------------------------------------------------------
 
+[managed_topic]
+unavailable = "Dieses Thema ist vorübergehend nicht verfügbar. Versuche es später erneut."
+
 [account]
 current = "Aktuelles Claude-Konto: {alias}. Wähle das Konto für künftige Anfragen des Hauptbots."
 selected = "Neue Claude-Anfragen verwenden {alias}."

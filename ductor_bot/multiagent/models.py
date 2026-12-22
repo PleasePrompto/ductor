@@ -91,10 +91,14 @@ def merge_sub_agent_config(
     base["ductor_home"] = str(agent_home)
     base["cli_cwd"] = sub.cli_cwd
     base["file_management_enabled"] = False
+    base["managed_topics"] = []
     base["claude_accounts"] = {}
     base["claude_account"] = ""
     if main.telegram_operator_ids:
         sub_users = sub.allowed_user_ids or []
+        reserved = {topic.chat_id for topic in main.managed_topics}
+        if reserved.intersection(sub.allowed_group_ids or []):
+            raise ValueError("Managed groups cannot be shared with a sub-agent")
         if (
             sub.transport != "telegram"
             or not sub_users

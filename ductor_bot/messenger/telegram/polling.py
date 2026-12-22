@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.exceptions import TelegramAPIError, TelegramNetworkError
-from aiogram.methods import GetUpdates
+from aiogram.methods import GetChat, GetUpdates, LeaveChat, SendMessage
 from aiohttp import TCPConnector
 
 if TYPE_CHECKING:
@@ -23,11 +23,16 @@ logger = logging.getLogger(__name__)
 _POLL_FAILURE_LIMIT = 5
 
 
+class ManagedReply(SendMessage):
+    """Only direct, plain-text worker responses may be sent to a managed group."""
+
+
 class TelegramSession(AiohttpSession):
     """Keep long polls on a separate connector so they can be reset independently."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, managed_groups: frozenset[int] = frozenset()) -> None:
         super().__init__()
+        self._managed_groups = frozenset(map(str, managed_groups))
         self._polling: AiohttpSession | None = None
         self._failures = 0
 
@@ -37,6 +42,12 @@ class TelegramSession(AiohttpSession):
         method: TelegramMethod[TelegramType],
         timeout: int | None = None,
     ) -> Coroutine[Any, Any, TelegramType]:
+        if (
+            self._managed_groups
+            and str(getattr(method, "chat_id", None)) in self._managed_groups
+            and not isinstance(method, (ManagedReply, GetChat, LeaveChat))
+        ):
+            raise PermissionError("Host delivery to a managed group is disabled")
         long_poll = isinstance(method, GetUpdates) and bool(method.timeout)
         if long_poll:
             return self._long_poll(bot, method, timeout)
