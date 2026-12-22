@@ -54,7 +54,8 @@ async def handle_task_callback(
 
     if action.startswith("cancel:"):
         task_id = action[7:]
-        ok = await hub.cancel(task_id)
+        entry = hub.registry.get(task_id)
+        ok = entry is not None and entry.chat_id == chat_id and await hub.cancel(task_id)
         note = (
             t("tasks.task_cancelled", id=task_id) if ok else t("tasks.task_not_running", id=task_id)
         )
@@ -98,9 +99,10 @@ def _build_page(
     rows: list[list[Button]] = []
     now = time.time()
 
-    _append_running(running, lines, rows, now)
+    _append_running(running, lines, now)
     _append_waiting(waiting, lines, now, has_prev=bool(running))
     _append_finished(finished, lines, now, has_running=bool(running or waiting))
+    _append_cancel_buttons([*running, *waiting], rows)
     _append_nav(rows, finished)
 
     summary = _summary_line(running, waiting, finished)
@@ -111,23 +113,25 @@ def _build_page(
 def _append_running(
     running: list[TaskEntry],
     lines: list[str],
-    rows: list[list[Button]],
     now: float,
 ) -> None:
     if not running:
         return
     lines.append(t("tasks.running_header"))
-    for entry in running:
-        lines.append(_format_entry(entry, now))
-        rows.append(
-            [
-                Button(
-                    text=t("tasks.btn_cancel", name=entry.name[:20]),
-                    callback_data=f"tsc:cancel:{entry.task_id}",
-                ),
-            ]
-        )
-    if len(running) > 1:
+    lines.extend(_format_entry(entry, now) for entry in running)
+
+
+def _append_cancel_buttons(active: list[TaskEntry], rows: list[list[Button]]) -> None:
+    rows.extend(
+        [
+            Button(
+                text=t("tasks.btn_cancel", name=entry.name[:20]),
+                callback_data=f"tsc:cancel:{entry.task_id}",
+            ),
+        ]
+        for entry in active
+    )
+    if len(active) > 1:
         rows.append([Button(text=t("tasks.btn_cancel_all"), callback_data="tsc:cancelall")])
 
 

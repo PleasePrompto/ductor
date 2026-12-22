@@ -89,9 +89,10 @@ _DEFAULT_COMPACT_PROMPT = (
     "1. Preserve entries from the last {preserve_days} days verbatim.\n"
     "2. For older entries, cluster by topic and replace each cluster with "
     "ONE dense entry that preserves all key facts in fewer lines.\n"
-    "3. Target size: roughly {target_lines} lines total.\n"
+    "3. Aim for roughly {target_lines} lines of your own entries. "
+    "Leave the SHARED KNOWLEDGE block unchanged and exclude it from all line counts.\n"
     "4. Do NOT delete facts -- only compress their expression.\n"
-    "If MAINMEMORY.md is already at or below {target_lines} lines, reply "
+    "If your own entries already fit within {target_lines} lines, reply "
     "exactly: COMPACT_NOOP"
 )
 

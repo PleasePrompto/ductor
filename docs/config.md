@@ -449,8 +449,8 @@ Runtime behavior:
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `enabled` | `bool` | `true` | Enables LLM-driven compaction after a flush when file size threshold is exceeded |
-| `trigger_lines` | `int` | `70` | `MAINMEMORY.md` line-count threshold that makes compaction eligible |
-| `target_lines` | `int` | `40` | Target post-compaction size used in the prompt template |
+| `trigger_lines` | `int` | `70` | `MAINMEMORY.md` line-count threshold, excluding synchronized shared knowledge |
+| `target_lines` | `int` | `40` | Target number of agent-owned lines in the default compaction prompt |
 | `preserve_recency_days` | `int` | `14` | Recent entries to preserve verbatim during compaction |
 | `prompt` | `str` | default prompt template | Formatted at runtime with `target_lines` and `preserve_days` |
 

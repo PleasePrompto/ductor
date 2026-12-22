@@ -63,7 +63,7 @@ def _try_parse_json(line: str) -> dict[str, Any] | None:
     try:
         data = json.loads(line)
     except json.JSONDecodeError:
-        logger.debug("Codex: skipping unparseable JSONL line: %.200s", line)
+        logger.debug("Codex: skipping unparseable JSONL line")
         return None
     return data if isinstance(data, dict) else None
 

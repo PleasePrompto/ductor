@@ -37,7 +37,7 @@ def _make_cli_service(
     result: str = "done", session_id: str = "sess-1", num_turns: int = 3
 ) -> MagicMock:
     cli = MagicMock()
-    response = MagicMock()
+    response = MagicMock(returncode=None, stderr="", partial_output="")
     response.result = result
     response.session_id = session_id
     response.is_error = False
@@ -1291,3 +1291,116 @@ class TestAppendSystemPromptFiles:
         await hub.shutdown()
         request = cli.execute.await_args.args[0]
         assert request.append_system_prompt is None
+
+
+async def test_cancel_waiting_after_restart(registry: TaskRegistry, tmp_path: Path) -> None:
+    from ductor_bot.orchestrator.selectors.task_selector import (
+        handle_task_callback,
+        task_selector_start,
+    )
+
+    entry = registry.create(_submit(), "claude", "opus")
+    registry.update_status(entry.task_id, "waiting", last_question="Help?", session_id="sess")
+    restored = TaskRegistry(tmp_path / "tasks.json", tmp_path / "tasks")
+    processes = AsyncMock(spec=ProcessRegistry)
+    hub = TaskHub(
+        restored, DuctorPaths(tmp_path), config=_make_config(), process_registry=processes
+    )
+    button = f"tsc:cancel:{entry.task_id}"
+    view = task_selector_start(hub, entry.chat_id)
+    assert view.buttons
+    assert any(item.callback_data == button for row in view.buttons.rows for item in row)
+    await handle_task_callback(hub, 123, button)
+    assert await hub.cancel(entry.task_id)
+    assert not await hub.cancel(entry.task_id)
+    processes.kill_for_task.assert_not_awaited()
+    saved = TaskRegistry(tmp_path / "tasks.json", tmp_path / "tasks").get(entry.task_id)
+    assert saved is not None
+    assert saved.status == "cancelled"
+    assert saved.completed_at > 0
+    assert not saved.last_question
+    assert saved.session_id == "sess"
+    assert saved.diagnostics.cancelled
+
+
+async def test_cancel_all_includes_waiting_in_this_chat(
+    registry: TaskRegistry, tmp_path: Path
+) -> None:
+    hub = TaskHub(registry, DuctorPaths(tmp_path), config=_make_config())
+    for chat_id in (42, 42, 43):
+        submit = _submit()
+        submit.chat_id = chat_id
+        entry = registry.create(submit, "codex", "test")
+        registry.update_status(entry.task_id, "waiting")
+    assert await hub.cancel_all(42) == 2
+    assert await hub.cancel_all(42) == 0
+    assert entry.status == "waiting"
+
+
+async def test_failed_task_preserves_bounded_redacted_progress(
+    registry: TaskRegistry, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from ductor_bot.bus.adapters import from_task_result
+    from ductor_bot.cli.codex_provider import CodexCLI
+    from ductor_bot.cli.service import _cli_response_to_agent_response
+
+    raw = (
+        b'{"type":"item.completed","item":{"type":"agent_message","text":"step one complete"}}\n'
+        b'{"type":"turn.failed","error":{"message":"Quota exceeded api_key=plainsecret"}}'
+    )
+    response = CodexCLI._parse_output(raw, b"Authorization: Bearer plainsecret", 1)
+    cli = _make_cli_service()
+    cli.execute.return_value = _cli_response_to_agent_response(response)
+    hub = TaskHub(registry, DuctorPaths(tmp_path), cli_service=cli, config=_make_config())
+    handler = AsyncMock()
+    hub.set_result_handler("main", handler)
+    task_id = hub.submit(_submit())
+    registry.taskmemory_path(task_id).write_text(
+        "step two pending\nGITHUB_TOKEN=plainsecret\n" + "A" * 8000, encoding="utf-8"
+    )
+    await hub._in_flight[task_id].asyncio_task
+
+    saved = TaskRegistry(tmp_path / "tasks.json", tmp_path / "tasks").get(task_id)
+    assert saved is not None
+    assert saved.status == "failed"
+    assert "Quota exceeded" in saved.error
+    assert saved.diagnostics.stage == "provider"
+    assert saved.diagnostics.returncode == 1
+    assert "[redacted]" in saved.diagnostics.stderr
+    assert "plainsecret" not in repr(saved.to_dict())
+    assert "plainsecret" not in caplog.text
+    result = handler.await_args.args[0]
+    envelope = from_task_result(result)
+    assert "step one complete" in envelope.prompt
+    assert "step two pending" in envelope.prompt
+    assert "plainsecret" not in envelope.prompt
+    assert "A" * 4001 not in envelope.prompt
+    assert not envelope.result_text  # failed injection must not forward raw partial work
+    cli.execute.assert_awaited_once()
+
+
+@pytest.mark.parametrize("timed_out", [True, False])
+async def test_failure_diagnostics_on_timeout_or_missing_cli(
+    registry: TaskRegistry, tmp_path: Path, timed_out: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    from ductor_bot.cli.types import AgentResponse
+
+    cli = _make_cli_service()
+    if timed_out:
+        cli.execute.return_value = AgentResponse(result="", timed_out=True, is_error=True)
+    else:
+        cli.execute.side_effect = FileNotFoundError("missing /private/path/token=plainsecret")
+    hub = TaskHub(registry, DuctorPaths(tmp_path), cli_service=cli, config=_make_config())
+    handler = AsyncMock()
+    hub.set_result_handler("main", handler)
+    task_id = hub.submit(_submit())
+    registry.taskmemory_path(task_id).write_text("started analysis", encoding="utf-8")
+    await hub._in_flight[task_id].asyncio_task
+    entry = registry.get(task_id)
+    assert entry.status == "failed"
+    assert entry.diagnostics.timed_out is timed_out
+    assert entry.diagnostics.stage == ("timeout" if timed_out else "execution")
+    assert ("Timeout" if timed_out else "CLI unavailable") in entry.error
+    assert "started analysis" in handler.await_args.args[0].result_text
+    assert "plainsecret" not in caplog.text
+    assert "plainsecret" not in entry.error
