@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     import pytest
 
 
-def test_topic_name_has_highest_priority(tmp_path: Path) -> None:
+def test_exact_binding_has_highest_priority(tmp_path: Path) -> None:
     by_name = tmp_path / "by-name"
     by_chat_topic = tmp_path / "by-chat-topic"
     by_topic = tmp_path / "by-topic"
@@ -23,7 +23,7 @@ def test_topic_name_has_highest_priority(tmp_path: Path) -> None:
         "5": str(by_topic),
     }
     result = resolve_project_root(roots, chat_id=100, topic_id=5, topic_name="my-project")
-    assert result == str(by_name.resolve())
+    assert result == str(by_chat_topic.resolve())
 
 
 def test_chat_topic_key_beats_plain_topic_id(tmp_path: Path) -> None:
@@ -53,19 +53,19 @@ def test_tilde_expansion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     assert result == str(project.resolve())
 
 
-def test_missing_directory_warns_and_falls_back(
+def test_missing_directory_warns_without_routing_by_name(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     existing = tmp_path / "exists"
     existing.mkdir()
     roots = {
-        "my-project": str(tmp_path / "does-not-exist"),
-        "100:5": str(existing),
+        "my-project": str(existing),
+        "100:5": str(tmp_path / "does-not-exist"),
     }
     with caplog.at_level("WARNING", logger="ductor_bot.workspace.project_roots"):
         result = resolve_project_root(roots, chat_id=100, topic_id=5, topic_name="my-project")
-    assert result == str(existing.resolve())
-    assert any("does-not-exist" in rec.message for rec in caplog.records)
+    assert result is None
+    assert "does not exist" in caplog.text
 
 
 def test_all_candidates_missing_returns_none(
@@ -75,7 +75,7 @@ def test_all_candidates_missing_returns_none(
     with caplog.at_level("WARNING", logger="ductor_bot.workspace.project_roots"):
         result = resolve_project_root(roots, chat_id=100, topic_id=5, topic_name=None)
     assert result is None
-    assert any("gone" in rec.message for rec in caplog.records)
+    assert "does not exist" in caplog.text
 
 
 def test_file_path_is_not_a_directory(tmp_path: Path) -> None:

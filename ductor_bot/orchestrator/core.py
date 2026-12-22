@@ -68,6 +68,7 @@ from ductor_bot.session.named import NamedSessionRegistry
 from ductor_bot.webhook.manager import WebhookManager
 from ductor_bot.workspace.paths import DuctorPaths
 from ductor_bot.workspace.project_roots import resolve_project_root
+from ductor_bot.workspace.topic_projects import TopicProjects
 
 if TYPE_CHECKING:
     from ductor_bot.background import BackgroundObserver
@@ -141,6 +142,7 @@ class Orchestrator:
         self._docker: DockerManager | None = None
         self._providers = ProviderManager(config)
         self._sessions = SessionManager(paths.sessions_path, config)
+        self.topic_projects = TopicProjects(config, paths, self._sessions)
         self._named_sessions = NamedSessionRegistry(paths.named_sessions_path)
         self._process_registry = ProcessRegistry()
         self._lock_pool: LockPool | None = None
@@ -219,8 +221,18 @@ class Orchestrator:
 
     def _resolve_request_working_dir(self, request: AgentRequest) -> str | None:
         """Use a matching topic root before the agent's default host directory."""
+        if request.transport == "tg" and any(
+            topic.chat_id == request.chat_id for topic in self._config.managed_topics
+        ):
+            raise WorkspaceError("Host requests are disabled in managed groups")
         if request.process_label.startswith("ns:") or self._config.docker.enabled:
             return None
+        key = SessionKey.for_transport(request.transport, request.chat_id, request.topic_id)
+        if self.topic_projects.applies(key):
+            directory = self.topic_projects.resolve(key)
+            if not directory:
+                raise WorkspaceError("Select a topic project with /repo")
+            return directory
         return (
             resolve_project_root(
                 self._config.project_roots,

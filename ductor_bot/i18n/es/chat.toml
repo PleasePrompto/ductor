@@ -3,6 +3,14 @@
 
 # -- Gestión de sesiones -------------------------------------------------------
 
+[project]
+choose = "Elige un proyecto para este tema. Cambiar de carpeta inicia sesiones nuevas con todos los proveedores."
+workspace = "Espacio compartido"
+busy = "El agente está ocupado. Inténtalo cuando termine."
+expired = "La selección ha caducado. Abre /repo de nuevo."
+failed = "Proyecto no disponible. Elige otro con /repo."
+selected = "Proyecto seleccionado para este tema: {name}."
+
 [managed_topic]
 unavailable = "Este tema no está disponible temporalmente. Vuelve a intentarlo más tarde."
 

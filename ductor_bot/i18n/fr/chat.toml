@@ -3,6 +3,14 @@
 
 # -- Gestion des sessions ------------------------------------------------------
 
+[project]
+choose = "Choisissez un projet pour ce sujet. Changer de dossier démarre de nouvelles sessions pour tous les fournisseurs."
+workspace = "Espace partagé"
+busy = "Agent occupé. Réessayez plus tard."
+expired = "Sélection expirée. Rouvrez /repo."
+failed = "Projet indisponible. Choisissez à nouveau avec /repo."
+selected = "Projet sélectionné pour ce sujet : {name}."
+
 [managed_topic]
 unavailable = "Ce sujet est momentanément indisponible. Réessayez plus tard."
 

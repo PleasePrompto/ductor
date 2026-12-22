@@ -2,6 +2,14 @@
 
 # -- Session management -------------------------------------------------------
 
+[project]
+choose = "Pilih proyek untuk topik ini. Mengganti folder akan memulai sesi baru untuk semua penyedia."
+workspace = "Ruang kerja bersama"
+busy = "Agen sedang sibuk. Coba lagi nanti."
+expired = "Pilihan kedaluwarsa. Buka kembali /repo."
+failed = "Proyek tidak tersedia. Pilih lagi dengan /repo."
+selected = "Proyek yang dipilih untuk topik ini: {name}."
+
 [managed_topic]
 unavailable = "Topik ini sementara tidak tersedia. Coba lagi nanti."
 

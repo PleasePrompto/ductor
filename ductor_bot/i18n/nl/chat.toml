@@ -3,6 +3,14 @@
 
 # -- Sessiebeheer -----------------------------------------------------------------
 
+[project]
+choose = "Kies een project voor dit onderwerp. Bij een mapwissel beginnen alle providers met een nieuwe sessie."
+workspace = "Gedeelde werkruimte"
+busy = "De agent is bezig. Probeer het later opnieuw."
+expired = "Selectie verlopen. Open /repo opnieuw."
+failed = "Project niet beschikbaar. Kies opnieuw met /repo."
+selected = "{name} is geselecteerd voor dit onderwerp."
+
 [managed_topic]
 unavailable = "Dit onderwerp is tijdelijk niet beschikbaar. Probeer het later opnieuw."
 

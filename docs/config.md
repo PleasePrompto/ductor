@@ -143,11 +143,14 @@ workspace (`resolve_project_root` in `workspace/project_roots.py`, wired through
 `Orchestrator._resolve_request_working_dir` and applied at the single
 `CLIService._make_cli` choke point).
 
-Keys are tried in priority order; the first that maps to an existing directory wins:
+Keys are checked in this order.
 
-1. the human-readable topic name (as shown in Telegram),
-2. `"<chat_id>:<topic_id>"` (disambiguates equal topic ids across chats),
-3. `"<topic_id>"` (plain topic id).
+1. `"<chat_id>:<topic_id>"` identifies a topic in exactly one group.
+2. `"<topic_id>"` applies across groups.
+3. A topic name matches when neither ID key is configured.
+
+Missing directories do not redirect a configured topic to another named project.
+Numeric names cannot claim another topic's ID mapping.
 
 ```json
 {
@@ -167,6 +170,29 @@ Behavior:
 - hot-reloadable.
 
 Security note: topic **names** are set by anyone with Telegram's "Manage Topics" right, so in a multi-admin group a name key can be claimed by renaming an unrelated topic. Prefer `"<chat_id>:<topic_id>"` keys for sensitive roots.
+
+### `project_picker_enabled`
+
+Enable this optional setting alongside [Telegram operator mode](modules/operators.md)
+and `project_roots` on a host installation. Add trusted, absolute directories
+under short descriptive labels such as `backend`. Labels may contain letters,
+numbers, spaces, dots, underscores and hyphens, up to 48 characters. They are
+visible to everyone in the group. Symlinked paths are excluded. Only add
+repositories whose code and CLI settings you trust with the bot's permissions.
+
+An allowed forum topic uses its exact chat and topic mapping if configured.
+Otherwise the first ordinary request opens a project picker. Topic names never
+select a project in this mode. The bot holds the latest request in memory for
+two minutes. Only the operator who requested the menu can choose. The request
+then runs once. Opening `/repo` or `/folder` replaces any pending request and
+lets the operator switch projects without starting a turn.
+
+Choices persist under `config/topic_projects/` by numeric chat and topic ID.
+Changing directories starts fresh provider sessions only for that topic. If
+a directory moves, becomes unavailable or is removed from the catalogue,
+select again. The shared workspace is also an explicit choice. General, private
+chats and managed guest groups never receive a project binding. Restart after
+changing `project_picker_enabled`.
 
 ## `MatrixConfig`
 

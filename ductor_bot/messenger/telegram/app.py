@@ -71,6 +71,7 @@ from ductor_bot.messenger.telegram.middleware import (
     SequentialMiddleware,
 )
 from ductor_bot.messenger.telegram.polling import TelegramSession
+from ductor_bot.messenger.telegram.projects import ProjectMiddleware
 from ductor_bot.messenger.telegram.rich_message import rich_message_to_text
 from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
 from ductor_bot.messenger.telegram.sender import (
@@ -217,12 +218,9 @@ class TelegramBot:
         self._upgrade_lock = asyncio.Lock()
         self._group_audit_task: asyncio.Task[None] | None = None
 
-        allowed = set(config.allowed_user_ids)
-        allowed_groups = set(config.allowed_group_ids)
-        allowed_channels = set(config.allowed_channel_ids)
-        self._allowed_users = allowed
-        self._allowed_groups = allowed_groups
-        self._allowed_channels = allowed_channels
+        self._allowed_users = set(config.allowed_user_ids)
+        self._allowed_groups = set(config.allowed_group_ids)
+        self._allowed_channels = set(config.allowed_channel_ids)
         self._chat_tracker: ChatTracker | None = None  # set in _on_startup
         self._topic_names = TopicNameCache()
         self._lock_pool = lock_pool or LockPool()
@@ -241,11 +239,10 @@ class TelegramBot:
         self._sequential.set_abort_handler(self._on_abort)
         self._sequential.set_abort_all_handler(self._on_abort_all)
         self._sequential.set_quick_command_handler(self._on_quick_command)
-        on_rejected = self._on_group_rejected
         auth = AuthMiddleware(
-            allowed,
-            allowed_group_ids=allowed_groups,
-            on_rejected=on_rejected,
+            self._allowed_users,
+            allowed_group_ids=self._allowed_groups,
+            on_rejected=self._on_group_rejected,
             operator_ids=frozenset(config.telegram_operator_ids),
         )
 
@@ -262,6 +259,9 @@ class TelegramBot:
         self._router.message.outer_middleware(self._sequential)
         self._router.callback_query.outer_middleware(auth)
         self._router.callback_query.outer_middleware(accounts)
+        projects = ProjectMiddleware(self)
+        self._router.message.outer_middleware(projects)
+        self._router.callback_query.outer_middleware(projects)
 
         self._register_handlers()
         self._register_member_handlers()

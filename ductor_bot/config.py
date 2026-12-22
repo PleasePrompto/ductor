@@ -457,6 +457,7 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
     cli_cwd: str | None = None
     # Per-topic project roots: topic name | "<topic_id>" | "<chat_id>:<topic_id>" -> path
     project_roots: dict[str, str] = Field(default_factory=dict)
+    project_picker_enabled: bool = False
     gemini_api_key: str | None = None
     streaming: StreamingConfig = Field(default_factory=StreamingConfig)
     docker: DockerConfig = Field(default_factory=DockerConfig)
@@ -572,8 +573,11 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
         ):
             msg = "Claude profiles require a configured claude_account and host execution"
             raise ValueError(msg)
+        if self.project_picker_enabled and (not self.project_roots or self.docker.enabled):
+            raise ValueError("The topic project picker requires host project_roots")
         if not (
-            self.managed_topics
+            self.project_picker_enabled
+            or self.managed_topics
             or self.claude_accounts
             or self.file_management_enabled
             or self.telegram_operator_ids
