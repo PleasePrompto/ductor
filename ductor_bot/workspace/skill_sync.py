@@ -107,29 +107,38 @@ def _has_valid_skill_frontmatter(skill_dir: Path) -> bool:
         lines = skill_md.read_text(encoding="utf-8").splitlines()
     except OSError:
         return False
+    return parse_skill_frontmatter(lines) is not None
+
+
+def parse_skill_frontmatter(lines: list[str]) -> dict[str, object] | None:
+    """Parse the same required skill metadata for sync and local discovery."""
     if not lines or lines[0].strip() != "---":
-        return False
+        return None
     end_index = -1
     for index, line in enumerate(lines[1:], start=1):
         if line.strip() == "---":
             end_index = index
             break
     if end_index <= 1:
-        return False
+        return None
     try:
-        metadata = yaml.safe_load("\n".join(lines[1:end_index]))
-    except yaml.YAMLError:
-        return False
+        header = "\n".join(lines[1:end_index])
+        if any(isinstance(token, yaml.tokens.AliasToken) for token in yaml.scan(header)):
+            return None
+        metadata = yaml.safe_load(header)
+    except (yaml.YAMLError, RecursionError, ValueError):
+        return None
     if not isinstance(metadata, dict):
-        return False
+        return None
     name = metadata.get("name")
     description = metadata.get("description")
-    return (
+    valid = (
         isinstance(name, str)
         and bool(name.strip())
         and isinstance(description, str)
         and bool(description.strip())
     )
+    return metadata if valid else None
 
 
 def _cli_skill_dirs(enabled_providers: frozenset[str] | None = None) -> dict[str, Path]:

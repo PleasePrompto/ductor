@@ -65,6 +65,7 @@ from ductor_bot.messenger.telegram.menu import (
     handle_menu_callback,
     help_keyboard,
     help_text,
+    menu_access,
     menu_keyboard,
     menu_text,
     picker_commands,
@@ -88,6 +89,7 @@ from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
 from ductor_bot.messenger.telegram.sender import (
     send_files_from_text as _send_files_from_text,
 )
+from ductor_bot.messenger.telegram.skill_browser import show_skills
 from ductor_bot.messenger.telegram.topic import (
     TopicNameCache,
     get_session_key,
@@ -222,12 +224,12 @@ class TelegramBot:
         async def switch_account(alias: str) -> bool:
             return await self._orch.switch_claude_account(alias)
 
-        accounts = AccountMiddleware(config, agent_name, switch_account)
+        self._accounts = AccountMiddleware(config, agent_name, switch_account)
         self._router.message.outer_middleware(auth)
-        self._router.message.outer_middleware(accounts)
+        self._router.message.outer_middleware(self._accounts)
         self._router.message.outer_middleware(self._sequential)
         self._router.callback_query.outer_middleware(auth)
-        self._router.callback_query.outer_middleware(accounts)
+        self._router.callback_query.outer_middleware(self._accounts)
 
         self._register_handlers()
         self._register_member_handlers()
@@ -388,6 +390,7 @@ class TelegramBot:
         r = self._router
         r.message(CommandStart(ignore_case=True))(self._on_start)
         r.message(Command("menu", ignore_case=True))(self._on_menu)
+        r.message(Command("skills", ignore_case=True))(self._on_skills)
         r.message(Command("help", ignore_case=True))(self._on_help)
         r.message(Command("info", ignore_case=True))(self._on_info)
         r.message(Command("stop_all", ignore_case=True))(self._on_stop_all)
@@ -671,7 +674,7 @@ class TelegramBot:
 
         auth_results = await asyncio.to_thread(check_all_auth, self._config.claude_account_dir)
         text = build_welcome_text(user_name, auth_results, self._config)
-        keyboard = menu_keyboard()
+        keyboard = menu_keyboard(menu_access(self, message, message.from_user))
 
         sent_with_image = await self._send_welcome_image(
             chat_id, text, keyboard, message, thread_id=thread_id
@@ -750,7 +753,13 @@ class TelegramBot:
             return
         await message.answer(
             markdown_to_telegram_html(await menu_text(self, message)),
-            reply_markup=menu_keyboard(),
+            reply_markup=menu_keyboard(menu_access(self, message, message.from_user)),
+        )
+
+    async def _on_skills(self, message: Message) -> None:
+        parts = (message.text or "").split(maxsplit=1)
+        await show_skills(
+            self, message, message.from_user, name=parts[1].strip() if len(parts) > 1 else ""
         )
 
     async def _on_help(self, message: Message) -> None:
@@ -762,7 +771,7 @@ class TelegramBot:
         await send_rich(
             self._bot,
             message.chat.id,
-            help_text(),
+            help_text(menu_access(self, message, message.from_user)),
             SendRichOpts(
                 reply_to_message_id=message.message_id,
                 thread_id=get_thread_id(message),

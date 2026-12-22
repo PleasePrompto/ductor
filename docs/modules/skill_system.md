@@ -2,6 +2,22 @@
 
 Cross-tool skill sync between ductor workspace and CLI skill homes.
 
+## Private Telegram skill browser
+
+Use `/skills` in your private chat with the main bot after configuring
+[Telegram operators](operators.md). Choose a group and tap a command to
+copy it. Paste the command, add your request and send it yourself. Selecting a
+button does not run code or send a prompt. Use `/skills name` to see a longer
+description, or `/skills plugin:name` for a Claude plugin.
+
+The catalog reads local metadata from the workspace, linked bundled skills,
+enabled sync roots and active user-level Claude plugins in the selected
+profile's cache. It ignores unregistered versions, hidden entries, links
+outside these sources and commands that conflict with Ductor. Names must
+match their directory and use letters, digits, underscores or hyphens.
+Built-in CLI skills and project-local plugin overrides are outside the catalog.
+The local list is capped at 512 skills. Availability depends on your CLI.
+
 ## Files
 
 - `workspace/skill_sync.py`: discovery, canonical selection, sync, cleanup, watcher

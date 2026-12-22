@@ -284,7 +284,19 @@ unknown_action = "Onbekende actie. Cronlijst is vernieuwd."
 
 # -- Welkom (Telegram) -------------------------------------------------------------
 
+[skills]
+help = "Lokale skills bekijken"
+available = "{count} lokale skills"
+local = "Kies een groep. Ingebouwde CLI-skills staan hier niet bij."
+copy = "Tik op een opdracht om deze te kopiëren. Plak de opdracht, voeg je verzoek toe en verstuur."
+manual = "Alleen handmatig"
+empty = "Geen lokale skills gevonden."
+unknown = "Skill niet gevonden."
+
 [menu]
+skills = "Skills"
+account = "Claude-account"
+info = "Info"
 home = "Menu"
 open = "Menu openen"
 model = "Model"

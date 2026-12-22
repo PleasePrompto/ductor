@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup
@@ -11,7 +11,9 @@ from aiogram.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup
 from ductor_bot.commands import get_bot_commands, get_multiagent_sub_commands
 from ductor_bot.i18n import t
 from ductor_bot.messenger.telegram.formatting import markdown_to_telegram_html
+from ductor_bot.messenger.telegram.permissions import can_maintain
 from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
+from ductor_bot.messenger.telegram.skill_browser import show_skills
 from ductor_bot.messenger.telegram.topic import get_session_key, get_thread_id
 
 if TYPE_CHECKING:
@@ -49,30 +51,44 @@ def _button(action: str) -> InlineKeyboardButton:
     return InlineKeyboardButton(text=t(f"menu.{action}"), callback_data=MENU_PREFIX + action)
 
 
-def menu_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            *[[_button(left), _button(right)] for left, right in _ROWS],
-            [InlineKeyboardButton(text="GitHub", url=GITHUB_URL), _button("close")],
-        ]
-    )
+MenuAccess = Literal["public", "private", "account"]
+
+
+def menu_access(bot: TelegramBot, message: Message, actor: User | None) -> MenuAccess:
+    if not bot.config.telegram_operator_ids or not can_maintain(
+        bot.config, bot._agent_name, message, actor
+    ):
+        return "public"
+    return "account" if bot.config.claude_accounts else "private"
+
+
+def menu_keyboard(access: MenuAccess = "public") -> InlineKeyboardMarkup:
+    rows = [[_button(left), _button(right)] for left, right in _ROWS]
+    if access != "public":
+        rows.append([_button("skills"), _button("account" if access == "account" else "info")])
+    rows.append([InlineKeyboardButton(text="GitHub", url=GITHUB_URL), _button("close")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def help_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[_button("home"), _button("close")]])
 
 
-def help_text() -> str:
+def help_text(access: MenuAccess = "public") -> str:
     """The full reference stays available even if a command is hidden in the picker."""
     descriptions = dict(get_bot_commands() + get_multiagent_sub_commands())
     descriptions.update(
         files=descriptions["showfiles"],
+        skills=t("skills.help"),
+        account=t("menu.account"),
         menu=t("menu.open"),
         start=t("menu.start"),
         sessions=t("menu.sessions"),
         where=t("menu.where"),
         leave=t("menu.leave"),
     )
+    private = ("skills",) if access != "public" else ()
+    accounts = ("account",) if access == "account" else ()
     sections = (
         (
             "daily",
@@ -80,8 +96,8 @@ def help_text() -> str:
         ),
         ("automation", ("session", "sessions", "tasks", "cron")),
         ("multiagent", ("agent_commands", "stop_all")),
-        ("browse", ("files", "where", "leave", "info", "start", "help")),
-        ("maintenance", ("diagnose", "upgrade", "restart")),
+        ("browse", ("files", *private, "where", "leave", "info", "start", "help")),
+        ("maintenance", (*accounts, "diagnose", "upgrade", "restart")),
     )
     blocks = [t("help.header")]
     for category, commands in sections:
@@ -100,9 +116,9 @@ async def menu_text(bot: TelegramBot, message: Message) -> str:
     return f"**ductor · {t('menu.home')}**\n{current}"
 
 
-async def _edit_page(bot: TelegramBot, message: Message, action: str) -> None:
-    text = help_text() if action == "help" else await menu_text(bot, message)
-    keyboard = help_keyboard() if action == "help" else menu_keyboard()
+async def _edit_page(bot: TelegramBot, message: Message, action: str, access: MenuAccess) -> None:
+    text = help_text(access) if action == "help" else await menu_text(bot, message)
+    keyboard = help_keyboard() if action == "help" else menu_keyboard(access)
     html = markdown_to_telegram_html(text)
     if message.caption is None or len(text) <= CAPTION_LIMIT:
         try:
@@ -150,19 +166,28 @@ async def handle_menu_callback(
     ):
         return True
 
-    action = data.removeprefix(MENU_PREFIX)
+    await _navigate(bot, message, data.removeprefix(MENU_PREFIX), actor)
+    return True
+
+
+async def _navigate(bot: TelegramBot, message: Message, action: str, actor: User | None) -> None:
     if action == "close":
         try:
             await message.edit_reply_markup(reply_markup=None)
         except TelegramBadRequest:
             logger.debug("Telegram menu already closed or no longer editable")
     elif action in {"home", "help"}:
-        await _edit_page(bot, message, action)
+        await _edit_page(bot, message, action, menu_access(bot, message, actor))
+    elif action == "skills" or action.startswith("skills:"):
+        await show_skills(bot, message, actor, action=action)
+    elif action == "account":
+        await bot._accounts.show_for(message, actor)
+    elif action == "info":
+        await bot._on_info(message)
     elif action == "showfiles":
         await bot._on_showfiles(message, actor=actor)
     elif action in _MENU_COMMANDS:
         await _run_command(bot, message, action)
-    return True
 
 
 async def _run_command(bot: TelegramBot, message: Message, action: str) -> None:
