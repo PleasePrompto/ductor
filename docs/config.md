@@ -458,6 +458,7 @@ Behavior notes:
 | `auto_build` | `bool` | `true` | Build image automatically when missing |
 | `mount_opencode_home` | `bool` | `false` | Share existing OpenCode config and data directories with the sandbox, including credentials. |
 | `mount_grok_home` | `bool` | `false` | Share the existing host Grok login directory with the container. |
+| `mount_pi_home` | `bool` | `false` | Share the existing host Pi agent directory and credentials with the container. |
 | `mount_host_cache` | `bool` | `false` | Mount host `~/.cache` into container (see below) |
 | `mounts` | `list[str]` | `[]` | Extra host directories mounted into sandbox (`/mnt/...`) |
 | `extras` | `list[str]` | `[]` | Optional AI/ML package IDs to install in the Docker image (see below) |
