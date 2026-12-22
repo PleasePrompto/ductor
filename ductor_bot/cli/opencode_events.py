@@ -1,45 +1,14 @@
-"""NDJSON event parsers for the opencode CLI (``opencode run --format json``).
-
-``opencode run <message> --format json`` streams one JSON object per line::
-
-    {"type": "step_start", "timestamp": ..., "sessionID": "ses_...", "part": {...}}
-    {
-        "type": "text",
-        "timestamp": ...,
-        "sessionID": "ses_...",
-        "part": {"type": "text", "text": "..."},
-    }
-    {
-        "type": "tool_use",
-        "timestamp": ...,
-        "sessionID": "ses_...",
-        "part": {"type": "tool", "tool": "bash", "state": {...}},
-    }
-    {
-        "type": "step_finish",
-        "timestamp": ...,
-        "sessionID": "ses_...",
-        "part": {"type": "step-finish", "reason": "stop", "tokens": {...}},
-    }
-    {
-        "type": "error",
-        "timestamp": ...,
-        "sessionID": "ses_...",
-        "error": {"name": "...", "data": {"message": "..."}},
-    }
-
-Text parts are only emitted once complete, so every ``text`` event carries a
-full chunk. The stream ends when the session goes idle; there is no explicit
-``end`` marker, so callers must synthesize the final result event.
-"""
+"""Parse OpenCode NDJSON without treating unstructured CLI output as an answer."""
 
 from __future__ import annotations
 
 import json
-import logging
-from collections.abc import Callable
+import math
+import re
+from dataclasses import dataclass, field
 from typing import Any
 
+from ductor_bot.cli._log_redact import redact_error_text
 from ductor_bot.cli.stream_events import (
     AssistantTextDelta,
     ResultEvent,
@@ -48,252 +17,211 @@ from ductor_bot.cli.stream_events import (
     ToolUseEvent,
 )
 
-logger = logging.getLogger(__name__)
-
-_USAGE_KEYS = ("input", "output", "total")
-
-
-def parse_opencode_json(
-    raw: str,
-) -> tuple[str, str | None, dict[str, Any], dict[str, Any], int | None, bool, float | None]:
-    """Parse oneshot ``opencode run --format json`` NDJSON output.
-
-    Returns:
-        (text, session_id, usage, model_usage, num_turns, is_error, total_cost_usd)
-    """
-    stripped = raw.strip()
-    if not stripped:
-        return "", None, {}, {}, None, True, None
-
-    state: dict[str, Any] = {
-        "text_parts": [],
-        "session_id": None,
-        "usage": {},
-        "total_cost": None,
-        "num_turns": 0,
-        "is_error": False,
-        "parsed_any": False,
-    }
-
-    for line in stripped.splitlines():
-        try:
-            data: Any = json.loads(line)
-        except json.JSONDecodeError:
-            logger.debug("OpenCode: unparseable JSON line: %.200s", line)
-            continue
-        if not isinstance(data, dict):
-            continue
-        state["parsed_any"] = True
-        _accumulate_event(data, state)
-
-    if not state["parsed_any"]:
-        # Nothing looked like JSON -- surface the raw output as plain text.
-        return stripped, None, {}, {}, None, False, None
-
-    num_turns_out = state["num_turns"] or None
-    return (
-        "\n".join(state["text_parts"]).strip(),
-        state["session_id"],
-        state["usage"],
-        {},
-        num_turns_out,
-        state["is_error"],
-        state["total_cost"],
-    )
+INVALID_OUTPUT = "OpenCode returned an incomplete or invalid response. Check the CLI and model."
+_SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,255}")
+_PART_TYPES = {"text": "text", "reasoning": "reasoning", "tool_use": "tool"}
 
 
-def _accumulate_event(data: dict[str, Any], state: dict[str, Any]) -> None:
-    """Fold one NDJSON event line into the oneshot aggregation *state*."""
-    if data.get("sessionID") and not state["session_id"]:
-        state["session_id"] = str(data["sessionID"])
-    handler = _ONESHOOT_HANDLERS.get(str(data.get("type", "")))
-    if handler is not None:
-        handler(data, state)
-
-
-def _acc_text(data: dict[str, Any], state: dict[str, Any]) -> None:
-    part = data.get("part")
-    if isinstance(part, dict) and part.get("type") == "text":
-        text = part.get("text")
-        if text:
-            state["text_parts"].append(_as_str(text))
-
-
-def _acc_step_start(_data: dict[str, Any], state: dict[str, Any]) -> None:
-    state["num_turns"] += 1
-
-
-def _acc_step_finish(data: dict[str, Any], state: dict[str, Any]) -> None:
-    part = data.get("part")
-    if not isinstance(part, dict):
-        return
-    usage, step_cost = _extract_usage(state["usage"], part.get("tokens"))
-    state["usage"] = usage
-    if step_cost is None:
-        # opencode reports cost at the part level (sibling of tokens).
-        raw_cost = part.get("cost", part.get("costUSD"))
-        if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool):
-            step_cost = float(raw_cost)
-    if step_cost is not None:
-        state["total_cost"] = (state["total_cost"] or 0.0) + step_cost
-
-
-def _acc_error(data: dict[str, Any], state: dict[str, Any]) -> None:
-    state["is_error"] = True
-    message = _error_message(data)
-    if message:
-        state["text_parts"].append(message)
-
-
-_Accumulator = Callable[[dict[str, Any], dict[str, Any]], None]
-
-_ONESHOOT_HANDLERS: dict[str, _Accumulator] = {
-    "text": _acc_text,
-    "step_start": _acc_step_start,
-    "step_finish": _acc_step_finish,
-    "error": _acc_error,
-}
-
-
-def parse_opencode_stream_line(line: str) -> list[StreamEvent]:
-    """Parse a single ``opencode run --format json`` line into stream events."""
-    stripped = line.strip()
-    if not stripped:
-        return []
-
+def _decode(line: str) -> dict[str, Any]:
     try:
-        data: Any = json.loads(stripped)
-    except json.JSONDecodeError:
-        logger.debug("OpenCode: unparseable stream line: %.200s", stripped)
-        return []
+        data = json.loads(line)
+    except (ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
-    if not isinstance(data, dict):
-        return []
 
-    event_type = str(data.get("type", ""))
-    handler = _STREAM_HANDLERS.get(event_type)
-    if handler is None:
-        logger.debug("OpenCode: ignoring stream event type=%s", event_type)
-        return []
-    return handler(event_type, data)
+def _session_id(data: dict[str, Any]) -> str | None:
+    value = data.get("sessionID")
+    return value if isinstance(value, str) and _SESSION_ID.fullmatch(value) else None
 
 
 def extract_opencode_session_id(line: str) -> str | None:
-    """Return the session id carried by a raw event line, if any."""
-    try:
-        data = json.loads(line)
-    except json.JSONDecodeError:
-        return None
-    if isinstance(data, dict) and data.get("sessionID"):
-        return str(data["sessionID"])
-    return None
+    """Return a validated session ID from a single event."""
+    return _session_id(_decode(line))
 
 
-def _parse_text(_event_type: str, data: dict[str, Any]) -> list[StreamEvent]:
-    part = data.get("part")
-    if not isinstance(part, dict):
-        return []
-    text = part.get("text")
-    return [AssistantTextDelta(type="assistant", text=_as_str(text))] if text else []
+@dataclass(slots=True)
+class OpenCodeEvents:
+    """Track a single CLI response and reject data from any other session."""
 
+    session_id: str | None = None
+    _text: list[str] = field(default_factory=list)
+    _usage: dict[str, int] = field(default_factory=dict)
+    _turns: int = 0
+    _cost: float | None = None
+    _pending: bool = False
+    _failure: ResultEvent | None = None
 
-def _parse_reasoning(_event_type: str, data: dict[str, Any]) -> list[StreamEvent]:
-    part = data.get("part")
-    if not isinstance(part, dict):
-        return []
-    text = part.get("text")
-    return [ThinkingEvent(type="assistant", text=_as_str(text))] if text else []
+    def feed(self, line: str) -> list[StreamEvent]:
+        """Emit only well-formed content. A failed stream stays failed until exit."""
+        if self._failure or not line.strip():
+            return []
+        data = _decode(line)
+        kind = data.get("type")
+        if (
+            not isinstance(kind, str)
+            or not kind
+            or (
+                kind != "error"
+                and (data.get("error") or data.get("isError") or data.get("is_error"))
+            )
+        ):
+            return self._fail()
+        if kind not in _PART_TYPES and kind not in ("step_start", "step_finish", "error"):
+            # New metadata types can be ignored without forwarding their content.
+            return []
+        session_id = _session_id(data)
+        if not session_id or (self.session_id is not None and session_id != self.session_id):
+            return self._fail()
+        self.session_id = session_id
+        if kind == "error":
+            return self._fail(_error_message(data), session_id=session_id)
+        return self._part(kind, data.get("part", {}))
 
+    def _part(self, kind: str, part: object) -> list[StreamEvent]:
+        if not isinstance(part, dict) or part.get("sessionID", self.session_id) != self.session_id:
+            return self._fail()
+        if kind == "step_start":
+            self._turns += 1
+            self._pending = True
+            return []
+        if kind == "step_finish":
+            if part.get("reason") == "error":
+                return self._fail()
+            self._finish_step(part)
+            return []
+        return self._content(kind, part)
 
-def _parse_tool_use(_event_type: str, data: dict[str, Any]) -> list[StreamEvent]:
-    part = data.get("part")
-    if not isinstance(part, dict):
-        return []
-    name = _as_str(part.get("tool") or part.get("name") or "tool")
-    tool_id = part.get("id")
-    state = part.get("state")
-    params = state.get("input") if isinstance(state, dict) else None
-    if not isinstance(params, dict):
-        params = None
-    return [
-        ToolUseEvent(
-            type="assistant", tool_name=name, tool_id=_as_str(tool_id) or None, parameters=params
+    def _content(self, kind: str, part: dict[str, Any]) -> list[StreamEvent]:
+        if part.get("type") != _PART_TYPES[kind]:
+            return self._fail()
+        if kind == "tool_use":
+            name = part.get("tool") or part.get("name")
+            if not isinstance(name, str) or not name:
+                return self._fail()
+            state = part.get("state")
+            params = state.get("input") if isinstance(state, dict) else None
+            tool_id = part.get("id")
+            return [
+                ToolUseEvent(
+                    type="assistant",
+                    tool_name=name,
+                    tool_id=tool_id if isinstance(tool_id, str) else None,
+                    parameters=params if isinstance(params, dict) else None,
+                )
+            ]
+        text = part.get("text")
+        if not isinstance(text, str) or not _valid_text(text):
+            return self._fail()
+        if kind == "reasoning":
+            return [ThinkingEvent(type="assistant", text=text)]
+        self._text.append(text)
+        return [AssistantTextDelta(type="assistant", text=text)]
+
+    def _finish_step(self, part: dict[str, Any]) -> None:
+        self._pending = part.get("reason") in ("tool-calls", "tool_calls")
+        tokens = part.get("tokens")
+        if not isinstance(tokens, dict):
+            tokens = {}
+        for key in ("input", "output", "total"):
+            value = _number(tokens.get(key))
+            if value is not None:
+                field_name = f"{key}_tokens"
+                self._usage[field_name] = self._usage.get(field_name, 0) + int(value)
+
+        cost = _number(tokens.get("costUSD", tokens.get("cost")))
+        if cost is None:
+            incoming, outgoing = _number(tokens.get("costIn")), _number(tokens.get("costOut"))
+            if incoming is not None and outgoing is not None:
+                cost = incoming + outgoing
+        if cost is None:
+            cost = _number(part.get("cost", part.get("costUSD")))
+        if cost is not None and math.isfinite(total := (self._cost or 0.0) + cost):
+            self._cost = total
+
+    def _fail(
+        self, message: str = INVALID_OUTPUT, *, session_id: str | None = None
+    ) -> list[StreamEvent]:
+        self._failure = ResultEvent(
+            type="result", result=message, is_error=True, session_id=session_id
         )
-    ]
+        return [self._failure]
 
-
-def _parse_error(_event_type: str, data: dict[str, Any]) -> list[StreamEvent]:
-    """Failure path: emit a terminal ResultEvent so the stream ends cleanly."""
-    message = _error_message(data)
-    session_id = data.get("sessionID")
-    return [
-        ResultEvent(
+    def finish(self, *, separator: str = "") -> ResultEvent:
+        """A missing terminal result must never trigger a second execution."""
+        if self._failure:
+            return self._failure
+        text = separator.join(self._text).strip()
+        if self._pending or not text:
+            return ResultEvent(type="result", result=INVALID_OUTPUT, is_error=True)
+        return ResultEvent(
             type="result",
-            result=message,
-            is_error=True,
-            session_id=_as_str(session_id) or None,
+            result=text,
+            session_id=self.session_id,
+            usage=self._usage,
+            total_cost_usd=self._cost,
+            num_turns=self._turns or None,
         )
-    ]
 
 
-_StreamHandler = Callable[[str, dict[str, Any]], list[StreamEvent]]
+def parse_opencode_json(
+    raw: str, *, expected_session: str | None = None
+) -> tuple[str, str | None, dict[str, Any], dict[str, Any], int | None, bool, float | None]:
+    """Collect a one-shot reply, preserving the existing provider tuple format."""
+    if not raw.strip():
+        return "", None, {}, {}, None, True, None
+    parser = OpenCodeEvents(expected_session)
+    for line in raw.split("\n"):
+        parser.feed(line)
+    result = parser.finish(separator="\n")
+    return (
+        result.result,
+        result.session_id,
+        result.usage,
+        result.model_usage,
+        result.num_turns,
+        result.is_error,
+        result.total_cost_usd,
+    )
 
-_STREAM_HANDLERS: dict[str, _StreamHandler] = {
-    "text": _parse_text,
-    "reasoning": _parse_reasoning,
-    "tool_use": _parse_tool_use,
-    "error": _parse_error,
-}
+
+def parse_opencode_stream_line(line: str) -> list[StreamEvent]:
+    """Parse one standalone line. Use OpenCodeEvents for a full response."""
+    return OpenCodeEvents().feed(line)
 
 
-def _extract_usage(
-    acc: dict[str, Any],
-    tokens: Any,
-) -> tuple[dict[str, Any], float | None]:
-    """Merge opencode step-finish token counters into a usage dict.
+def _valid_text(value: str) -> bool:
+    """Reject invalid Unicode including isolated surrogates from JSON escapes."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return "\ufffd" not in value
 
-    opencode token payloads vary by version; the shared counters are
-    ``input`` / ``output`` / ``total`` plus a cost value (``cost`` or
-    ``costUSD``). Every value is best-effort.
-    """
-    if not isinstance(tokens, dict):
-        return acc, None
-    merged = dict(acc)
-    for key in _USAGE_KEYS:
-        raw = tokens.get(key)
-        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-            merged[f"{key}_tokens"] = merged.get(f"{key}_tokens", 0) + int(raw)
 
-    cost: float | None = None
-    raw_cost = tokens.get("costUSD", tokens.get("cost"))
-    if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool):
-        cost = float(raw_cost)
-    elif isinstance(tokens.get("costIn"), (int, float)) and isinstance(
-        tokens.get("costOut"), (int, float)
-    ):
-        cost = float(tokens["costIn"]) + float(tokens["costOut"])
-    return merged, cost
+def _number(value: object) -> float | None:
+    """Provider usage is optional. Invalid counters should never crash a turn."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if number >= 0 and math.isfinite(number) else None
 
 
 def _error_message(data: dict[str, Any]) -> str:
-    """Extract a human-readable message from an opencode error event."""
+    """Never stringify the whole provider error, which may contain request data."""
     error = data.get("error")
+    candidates = [error, data.get("message")]
     if isinstance(error, dict):
-        message = error.get("data")
-        if isinstance(message, dict) and message.get("message"):
-            return _as_str(message["message"])
-        message = error.get("message")
-        if message:
-            return _as_str(message)
-        return _as_str(error.get("name") or error)
-    if isinstance(error, str) and error:
-        return error
-    return _as_str(data.get("message") or "")
-
-
-def _as_str(value: object) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, str):
-        return value
-    return str(value)
+        detail = error.get("data")
+        candidates = [
+            detail.get("message") if isinstance(detail, dict) else None,
+            error.get("message"),
+            error.get("name"),
+        ]
+    for message in candidates:
+        if isinstance(message, str) and message.strip():
+            return redact_error_text(message) or INVALID_OUTPUT
+    return INVALID_OUTPUT

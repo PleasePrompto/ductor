@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import sys
 from typing import Any
 
 import pytest
@@ -107,11 +109,12 @@ class TestOpencodeEvents:
         assert is_error is False
         assert cost == 0.00173206
 
-    def test_parse_json_plain_text_fallback(self) -> None:
-        text, session_id, _u, _m, _t, is_error, _c = parse_opencode_json("not json at all")
-        assert text == "not json at all"
+    def test_rejects_plain_output_without_echoing_it(self) -> None:
+        text, session_id, _u, _m, _t, is_error, _c = parse_opencode_json("PRIVATE unparsed output")
+        assert text
+        assert "PRIVATE" not in text
         assert session_id is None
-        assert is_error is False
+        assert is_error
 
     def test_parse_json_empty(self) -> None:
         text, _sid, _u, _m, _t, is_error, _c = parse_opencode_json("   ")
@@ -165,7 +168,11 @@ class TestOpencodeEvents:
         assert parse_opencode_stream_line(_line("step_start", "ses_1")) == []
         assert parse_opencode_stream_line(_line("step_finish", "ses_1")) == []
         assert parse_opencode_stream_line('{"type":"totally_unknown"}') == []
-        assert parse_opencode_stream_line("not json") == []
+        invalid = parse_opencode_stream_line("PRIVATE unparsed output")
+        assert len(invalid) == 1
+        assert isinstance(invalid[0], ResultEvent)
+        assert invalid[0].is_error
+        assert "PRIVATE" not in invalid[0].result
 
     def test_extract_session_id(self) -> None:
         assert extract_opencode_session_id(_line("text", "ses_9")) == "ses_9"
@@ -328,3 +335,105 @@ class TestFactoryAndRegistry:
         assert ModelRegistry.provider_for("opus") == "claude"
         assert ModelRegistry.provider_for("grok-4.5") == "grok"
         assert ModelRegistry.provider_for("unknown-bare-model") == "codex"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"PRIVATE unstructured failure",
+        b"\xff",
+        b"null",
+        b"[]",
+        b"{}",
+        b"[" * 1500,
+        _line("text", "ses_a", part={"type": "tool", "text": "PRIVATE"}).encode(),
+        _line("text", "ses_a", part={"type": "text", "text": {"secret": "PRIVATE"}}).encode(),
+        _line("text", "--continue", part={"type": "text", "text": "PRIVATE"}).encode(),
+        _line("step_start", "ses_a").encode(),
+        _line(
+            "text", "ses_a", part={"type": "text", "text": "PRIVATE", "sessionID": "ses_z"}
+        ).encode(),
+        _line("text", "ses_a", part={"type": "text", "text": "PRIVATE"}, isError=True).encode(),
+    ],
+)
+def test_invalid_events_cannot_become_success_or_log_data(bad: bytes, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    response = _parse_response(bad, b"", 0)
+    assert response.is_error
+    assert response.result
+    assert response.session_id is None
+    assert "PRIVATE" not in response.result + caplog.text
+
+
+def test_rejects_mixed_sessions_and_truncated_turns() -> None:
+    first = _line("text", "ses_a", part={"type": "text", "text": "first"})
+    second = _line("text", "ses_b", part={"type": "text", "text": "PRIVATE"})
+    for data in (
+        first + "\n" + second,
+        first + "\nPRIVATE",
+        _line("step_start", "ses_a") + "\n" + first,
+    ):
+        result = _parse_response(data.encode(), b"", 0)
+        assert result.is_error
+        assert result.session_id is None
+        assert "PRIVATE" not in result.result
+        assert "first" not in result.result
+
+
+def test_structured_errors_do_not_echo_secret_fields() -> None:
+    for error in (
+        {"data": {"message": "failure api_key=PRIVATE"}},
+        {"message": "Bearer PRIVATE"},
+        {"unknown": "PRIVATE"},
+        "token=PRIVATE",
+    ):
+        raw = _line("error", "ses_a", error=error)
+        reply = _parse_response(raw.encode(), b"auth=PRIVATE", 1)
+        assert reply.is_error
+        assert "PRIVATE" not in reply.result + reply.stderr
+        [event] = parse_opencode_stream_line(raw)
+        assert isinstance(event, ResultEvent)
+        assert event.is_error
+        assert "PRIVATE" not in event.result
+
+
+_STUB = """
+import json
+import sys
+prompt = sys.stdin.read()
+if prompt == "invalid":
+    print("PRIVATE unstructured failure")
+elif prompt == "exit":
+    print("token=PRIVATE", file=sys.stderr)
+    sys.exit(1)
+elif prompt != "empty":
+    sid = "ses_other" if prompt=="other" else "ses_a"
+    text = "PRIVATE" if prompt=="other" else "reply"
+    print(json.dumps({"type":"text","sessionID":sid,"part":{"type":"text","text":text}}))
+"""
+
+
+@pytest.mark.parametrize("prompt", ["valid", "invalid", "exit", "other", "empty"])
+async def test_real_opencode_subprocess_handles_invalid_output(
+    tmp_path, monkeypatch, caplog, prompt: str
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr("ductor_bot.cli.opencode_provider.which", lambda _: sys.executable)
+    cli = OpencodeCLI(CLIConfig(provider="opencode", working_dir=str(tmp_path)))
+    monkeypatch.setattr(cli, "_build_command", lambda *_args: [sys.executable, "-c", _STUB])
+    direct = await cli.send(prompt, resume_session="ses_a", timeout_seconds=5)
+    events = [
+        event
+        async for event in cli.send_streaming(prompt, resume_session="ses_a", timeout_seconds=5)
+    ]
+    terminal = [event for event in events if isinstance(event, ResultEvent)]
+    assert len(terminal) == 1
+    assert "PRIVATE" not in repr(events) + repr(direct) + caplog.text
+    for result in (direct, terminal[0]):
+        assert result.is_error == (prompt != "valid")
+        if prompt == "valid":
+            assert result.result == "reply"
+            assert result.session_id == "ses_a"
+        else:
+            assert result.result
+            assert result.session_id is None
