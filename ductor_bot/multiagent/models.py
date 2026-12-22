@@ -93,6 +93,7 @@ def merge_sub_agent_config(
     base["file_management_enabled"] = False
     base["managed_topics"] = []
     base["file_git_projects"] = []
+    base["project_picker_enabled"] = False
     base["claude_accounts"] = {}
     base["claude_account"] = ""
     if main.telegram_operator_ids:

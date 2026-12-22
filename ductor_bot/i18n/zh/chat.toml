@@ -2,6 +2,14 @@
 
 # -- Session management -------------------------------------------------------
 
+[project]
+choose = "为此话题选择项目。更换目录后，所有提供商都将开始新会话。"
+workspace = "共享工作区"
+busy = "代理正忙，请稍后重试。"
+expired = "选择已过期。请重新打开 /repo。"
+failed = "项目不可用。请使用 /repo 重新选择。"
+selected = "此话题已选择 {name}。"
+
 [managed_topic]
 unavailable = "此话题暂时不可用，请稍后重试。"
 

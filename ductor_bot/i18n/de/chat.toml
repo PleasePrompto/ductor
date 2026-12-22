@@ -3,6 +3,14 @@
 
 # -- Session-Verwaltung --------------------------------------------------------
 
+[project]
+choose = "Wähle ein Projekt für dieses Thema. Ein Ordnerwechsel startet neue Sitzungen bei allen Anbietern."
+workspace = "Gemeinsamer Arbeitsbereich"
+busy = "Der Agent arbeitet noch. Versuche es danach erneut."
+expired = "Auswahl abgelaufen. Öffne /repo erneut."
+failed = "Projekt nicht verfügbar. Wähle über /repo erneut."
+selected = "Für dieses Thema ist {name} ausgewählt."
+
 [managed_topic]
 unavailable = "Dieses Thema ist vorübergehend nicht verfügbar. Versuche es später erneut."
 

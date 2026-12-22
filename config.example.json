@@ -33,6 +33,8 @@
     "managed_topics": [],
     "_comment_project_roots": "Per-topic working dirs. Key: topic name, '<chat_id>:<topic_id>', or '<topic_id>'; value: directory path (~ expanded). Example: {\"my-project\": \"~/code/my-project\"}. Ignored in Docker mode and for named sessions.",
     "project_roots": {},
+    "_comment_project_picker": "Opt in to operator-only Telegram topic project selection with /repo or /folder. Requires project_roots and explicit operator IDs.",
+    "project_picker_enabled": false,
     "gemini_api_key": "null",
     "transport": "telegram",
     "transports": ["telegram"],

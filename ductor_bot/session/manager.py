@@ -483,6 +483,15 @@ class SessionManager:
         sessions = await self._load()
         return list(sessions.values())
 
+    async def reset_project_sessions(self, key: SessionKey) -> None:
+        """Forget provider resume IDs only for a topic changing its working directory."""
+        async with self._lock:
+            sessions = await self._load()
+            session = sessions.get(key.storage_key)
+            if session and session.provider_sessions:
+                session.provider_sessions.clear()
+                await self._save(sessions)
+
     async def reset_provider_session(
         self,
         key: SessionKey,
