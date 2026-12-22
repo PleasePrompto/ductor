@@ -219,6 +219,16 @@ Notification routing during startup is transport-owned:
 - startup/restart notices use `notifications.startup_targets` when configured, otherwise they broadcast to allowed users
 - upgrade-available notices use `notifications.upgrade_targets` when configured, otherwise they broadcast normally
 
+## Long polling and network recovery
+
+`messenger/telegram/polling.py` isolates long-running `getUpdates` requests from
+outbound messages and uploads. After five consecutive network failures, ductor
+closes the polling HTTP session and clears cached DNS entries for outbound
+requests. The next aiogram retry opens a new connection. Existing uploads,
+the polling offset and conversation state survive the refresh. A successful
+poll or an API error response resets the failure count. Authentication errors
+and competing pollers still need operator attention.
+
 ## File safety
 
 Outbound file sends enforce `file_access` via `files.allowed_roots.resolve_allowed_roots(...)`.
