@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -12,11 +11,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from ductor_bot.cli.antigravity_events import parse_antigravity_json
-from ductor_bot.cli.antigravity_provider import (
-    AntigravityCLI,
-    _agy_state_root,
-    _read_transcript_answer,
-)
+from ductor_bot.cli.antigravity_provider import AntigravityCLI
 from ductor_bot.cli.base import CLIConfig
 from ductor_bot.cli.stream_events import AssistantTextDelta, ResultEvent
 from ductor_bot.config import ModelRegistry
@@ -62,6 +57,19 @@ def test_antigravity_dotted_workspace_mapped_to_symlink(tmp_path: Path) -> None:
     assert cli._agy_workspace.resolve() == dotted.resolve()
     cmd = cli._build_command("hi")
     assert cmd[cmd.index("--add-dir") + 1] == str(cli._agy_workspace)
+
+
+def test_workspace_alias_preserves_existing_symlink(tmp_path: Path) -> None:
+    workspace = tmp_path / ".ductor" / "workspace"
+    workspace.mkdir(parents=True)
+    other = tmp_path / "other"
+    other.mkdir()
+    alias = tmp_path / "ductor"
+    alias.symlink_to(other, target_is_directory=True)
+    cli = AntigravityCLI(CLIConfig(provider="antigravity", working_dir=workspace))
+
+    assert cli._agy_workspace == workspace.resolve()
+    assert alias.resolve() == other.resolve()
 
 
 def test_antigravity_plain_workspace_unchanged(tmp_path: Path) -> None:
@@ -181,6 +189,7 @@ class TestStreaming:
             events = [event async for event in cli.send_streaming("hi")]
 
         assert [type(event) for event in events] == [ResultEvent]
+        assert events[0].is_error
         assert events[0].result == ""
 
 
@@ -221,22 +230,15 @@ class TestAgentEnvInjection:
         assert "DUCTOR_HOME" in env
 
 
-# -- Transcript reading (workaround for antigravity-cli#76) --------------------
-
-
+# Place real-looking stale data where older versions of the wrapper looked for it.
 _PLANNER: dict[str, str] = {"source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE"}
 
 
 @pytest.fixture(autouse=True)
-def isolated_agy_state(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
-    """Point agy's state root at an empty temp dir for every test.
-
-    Without this, ``send()`` would read the real ``~/.gemini`` transcripts on
-    the dev machine; the transcript tests populate this root explicitly.
-    """
-    root = tmp_path_factory.mktemp("agy-state")
-    with patch("ductor_bot.cli.antigravity_provider._agy_state_root", return_value=root):
-        yield root
+def isolated_agy_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    return tmp_path / ".gemini" / "antigravity-cli"
 
 
 def _write_transcript(root: Path, conv_id: str, entries: list[dict[str, str]]) -> None:
@@ -255,74 +257,66 @@ def _map_cwd(root: Path, cwd: Path, conv_id: str) -> None:
     )
 
 
-class TestTranscriptReading:
-    """The answer is read from agy's transcript, not its (dropped) stdout."""
+class TestProcessIsolation:
+    """Only output from this invocation may reach the caller."""
 
-    def test_returns_last_planner_response(self, isolated_agy_state: Path, tmp_path: Path) -> None:
-        cwd = (tmp_path / "ws").resolve()
-        _map_cwd(isolated_agy_state, cwd, "conv-1")
-        _write_transcript(
-            isolated_agy_state,
-            "conv-1",
-            [
-                {
-                    "source": "USER_EXPLICIT",
-                    "type": "USER_INPUT",
-                    "status": "DONE",
-                    "content": "hi",
-                },
-                {**_PLANNER, "content": "intermediate plan"},
-                {"source": "MODEL", "type": "LIST_DIRECTORY", "status": "DONE", "content": "ls"},
-                {**_PLANNER, "content": "final answer"},
-            ],
-        )
-
-        assert _read_transcript_answer(cwd) == "final answer"
-
-    def test_ignores_tool_steps_only(self, isolated_agy_state: Path, tmp_path: Path) -> None:
-        cwd = (tmp_path / "ws").resolve()
-        _map_cwd(isolated_agy_state, cwd, "conv-1")
-        _write_transcript(
-            isolated_agy_state,
-            "conv-1",
-            [{"source": "MODEL", "type": "LIST_DIRECTORY", "status": "DONE", "content": "ls"}],
-        )
-
-        assert _read_transcript_answer(cwd) is None
-
-    def test_falls_back_to_newest_brain_when_cwd_unmapped(
-        self, isolated_agy_state: Path, tmp_path: Path
+    @pytest.mark.parametrize("mapped", [True, False])
+    async def test_ignores_stale_transcript_even_in_shared_workspace(
+        self, isolated_agy_state: Path, *, mapped: bool
     ) -> None:
-        _write_transcript(isolated_agy_state, "conv-x", [{**_PLANNER, "content": "from newest"}])
+        cli = _make_cli(chat_id=1)
+        if mapped:
+            _map_cwd(isolated_agy_state, cli._agy_workspace, "other-room")
+        _write_transcript(isolated_agy_state, "other-room", [{**_PLANNER, "content": "private"}])
+        proc = _make_oneshot_process(b"answer " * 500)
+        with patch(
+            "ductor_bot.cli.antigravity_provider.asyncio.create_subprocess_exec",
+            return_value=proc,
+        ) as spawn:
+            resp = await cli.send("hi")
+        assert spawn.call_args.kwargs["stdin"] == asyncio.subprocess.DEVNULL
+        assert resp.result == ("answer " * 500).strip()
+        assert not resp.is_error
 
-        assert _read_transcript_answer((tmp_path / "unmapped").resolve()) == "from newest"
+    async def test_empty_stdout_never_uses_another_room(self, isolated_agy_state: Path) -> None:
+        _write_transcript(isolated_agy_state, "other-room", [{**_PLANNER, "content": "private"}])
+        with patch(
+            "ductor_bot.cli.antigravity_provider.asyncio.create_subprocess_exec",
+            return_value=_make_oneshot_process(b""),
+        ):
+            resp = await _make_cli(chat_id=2).send("hi")
+        assert resp.is_error
+        assert not resp.result
 
-    def test_returns_none_without_state(self, isolated_agy_state: Path, tmp_path: Path) -> None:
-        assert _read_transcript_answer((tmp_path / "ws").resolve()) is None
+    async def test_failed_stream_emits_only_safe_terminal_error(self) -> None:
+        proc = _make_oneshot_process()
+        proc.returncode = 1
+        proc.communicate.return_value = (b"partial output", b"401 Unauthorized: secret")
+        with patch(
+            "ductor_bot.cli.antigravity_provider.asyncio.create_subprocess_exec",
+            return_value=proc,
+        ):
+            events = [event async for event in _make_cli().send_streaming("hi")]
+        assert len(events) == 1
+        result = events[0]
+        assert isinstance(result, ResultEvent)
+        assert result.is_error
+        assert result.returncode == 1
+        assert "Authentication failed" in result.result
+        assert "secret" not in result.result
 
+    def test_scoped_continue_cannot_select_another_rooms_latest_session(self) -> None:
+        cmd = _make_cli(chat_id=7)._build_command("hi", continue_session=True)
+        assert "--continue" not in cmd
 
-class TestStateRootCrossPlatform:
-    """agy's state dir resolves from the subprocess env on every platform."""
-
-    def test_prefers_userprofile_then_home(self) -> None:
-        windows = _agy_state_root({"USERPROFILE": "/win/home", "HOME": "/unix/home"})
-        assert windows == Path("/win/home") / ".gemini" / "antigravity-cli"
-
-        unix = _agy_state_root({"HOME": "/unix/home"})
-        assert unix == Path("/unix/home") / ".gemini" / "antigravity-cli"
-
-    def test_falls_back_to_user_home(self) -> None:
-        assert _agy_state_root({}) == Path.home() / ".gemini" / "antigravity-cli"
-
-
-class TestSendUsesTranscript:
-    """send() prefers the transcript answer over (possibly empty) stdout."""
-
-    async def test_prefers_transcript_over_stdout(self, isolated_agy_state: Path) -> None:
+    async def test_failed_cli_does_not_reuse_previous_transcript(
+        self, isolated_agy_state: Path
+    ) -> None:
         cli = _make_cli()
         _map_cwd(isolated_agy_state, cli._agy_workspace, "conv-1")
-        _write_transcript(isolated_agy_state, "conv-1", [{**_PLANNER, "content": "clean answer"}])
-        proc = _make_oneshot_process(b"verbose narration on stdout")
+        _write_transcript(isolated_agy_state, "conv-1", [{**_PLANNER, "content": "old answer"}])
+        proc = _make_oneshot_process(b"")
+        proc.returncode = 1
 
         with patch(
             "ductor_bot.cli.antigravity_provider.asyncio.create_subprocess_exec",
@@ -330,16 +324,5 @@ class TestSendUsesTranscript:
         ):
             resp = await cli.send("hi")
 
-        assert resp.result == "clean answer"
-
-    async def test_falls_back_to_stdout_without_transcript(self, isolated_agy_state: Path) -> None:
-        cli = _make_cli()
-        proc = _make_oneshot_process(b"plain stdout answer")
-
-        with patch(
-            "ductor_bot.cli.antigravity_provider.asyncio.create_subprocess_exec",
-            return_value=proc,
-        ):
-            resp = await cli.send("hi")
-
-        assert resp.result == "plain stdout answer"
+        assert resp.is_error
+        assert resp.result != "old answer"
