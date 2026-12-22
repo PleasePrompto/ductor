@@ -103,6 +103,8 @@ def _make_message(
     user = MagicMock(spec=User)
     user.id = user_id
     user.first_name = "TestUser"
+    user.is_bot = False
+    msg.sender_chat = None
     msg.from_user = user
 
     # Media defaults: no media
@@ -431,11 +433,11 @@ class TestOnRestart:
     async def test_restart_writes_sentinel_and_stops(self, mock_send: AsyncMock) -> None:
         from ductor_bot.infra.restart import EXIT_RESTART
 
-        tg_bot, _ = _make_tg_bot()
+        tg_bot, _ = _make_tg_bot(_make_config(user_ids=[77]))
         orch = _make_orchestrator()
         tg_bot._orchestrator = orch
         tg_bot._dp.stop_polling = AsyncMock()
-        msg = _make_message(chat_id=77)
+        msg = _make_message(chat_id=77, user_id=77)
 
         with patch("ductor_bot.infra.restart.write_restart_sentinel") as mock_sentinel:
             await tg_bot._on_restart(msg)
@@ -1374,7 +1376,7 @@ class TestForumTopicPropagation:
         tg_bot, _ = _make_tg_bot()
         tg_bot._orchestrator = _make_orchestrator()
         tg_bot._dp.stop_polling = AsyncMock()
-        msg = _make_message(topic_thread_id=44)
+        msg = _make_message(chat_id=100, topic_thread_id=44)
 
         with patch("ductor_bot.infra.restart.write_restart_sentinel"):
             await tg_bot._on_restart(msg)

@@ -444,3 +444,26 @@ async def test_menu_shortcuts_stay_in_the_topic_and_use_registered_commands(api,
         assert len(api.messages) == count + 1, data
         assert api.messages[-1]["message_thread_id"] == 11
     provider.assert_not_awaited()
+
+
+async def test_group_maintenance_commands_and_forged_buttons_are_ignored(
+    api, provider, monkeypatch
+):
+    upgrade = AsyncMock()
+    monkeypatch.setattr(api.bot, "_handle_upgrade_callback", upgrade)
+    for number, command in enumerate(("/restart", "/UPGRADE", " /upgrade"), 1):
+        await api.dispatch(_message(number, command, chat=_GROUP))
+    assert not api.messages
+    data = "upg:yes:0.21.0"
+    button = {"text": "Upgrade", "callback_data": data}
+    panel = _message(4, "upgrade available")["message"]
+    panel.update({"from": _BOT, "reply_markup": {"inline_keyboard": [[button]]}})
+    group = {"id": _GROUP, "type": "supergroup"}
+    await api.dispatch(_click(5, {**panel, "chat": group}, data))
+    await api.dispatch(_click(6, {**panel, "from": _USER}, data))
+    await api.dispatch(_click(7, panel, "upg:yes:0.22.0"))
+    await api.dispatch(_click(8, panel, "/upgrade"))
+    upgrade.assert_not_called()
+    await api.dispatch(_click(9, panel, data))
+    upgrade.assert_awaited_once_with(42, 4, data, thread_id=None)
+    provider.assert_not_awaited()

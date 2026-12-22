@@ -76,6 +76,7 @@ from ductor_bot.messenger.telegram.middleware import (
     AuthMiddleware,
     SequentialMiddleware,
 )
+from ductor_bot.messenger.telegram.permissions import can_maintain, is_maintenance_command
 from ductor_bot.messenger.telegram.polling import TelegramSession
 from ductor_bot.messenger.telegram.rich_message import rich_message_to_text
 from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
@@ -330,8 +331,10 @@ class TelegramBot:
           * ``upgrade_targets`` empty (default) -> ``broadcast``.
           * ``upgrade_targets`` non-empty but every entry disabled -> explicit
             silence (no fallback).
-        ``opts`` (reply_markup, etc.) is preserved on each per-target send.
+        Only eligible private recipients receive action buttons.
         """
+        if self._agent_name != "main":
+            return
         configured = self._config.notifications.upgrade_targets
         if not configured:
             await self.broadcast(text, opts)
@@ -341,7 +344,11 @@ class TelegramBot:
             try:
                 assert target.chat_id is not None
                 target_opts = SendRichOpts(
-                    reply_markup=opts.reply_markup if opts else None,
+                    reply_markup=(
+                        opts.reply_markup
+                        if opts and target.chat_id in self._config.allowed_user_ids
+                        else None
+                    ),
                     allowed_roots=opts.allowed_roots if opts else None,
                     thread_id=target.topic_id,
                     reply_to_message_id=opts.reply_to_message_id if opts else None,
@@ -918,6 +925,10 @@ class TelegramBot:
         )
 
     async def _on_command(self, message: Message) -> None:
+        if is_maintenance_command(message.text or message.caption or "") and not can_maintain(
+            self._config, self._agent_name, message, message.from_user
+        ):
+            return
         if self._is_for_others(message):
             return
         if self._config.group_mention_only and not self._is_addressed(message):
@@ -1119,7 +1130,7 @@ class TelegramBot:
         await handle_command(self._orch, self._bot, message)
 
     async def _on_restart(self, message: Message) -> None:
-        if self._config.group_mention_only and not self._is_addressed(message):
+        if not can_maintain(self._config, self._agent_name, message, message.from_user):
             return
         from ductor_bot.infra.restart import write_restart_sentinel
 
@@ -1162,9 +1173,23 @@ class TelegramBot:
         key = get_session_key(msg)
         thread_id = get_thread_id(msg)
         set_log_context(operation="cb", chat_id=chat_id)
-        logger.info("Callback data=%s", data[:40])
-
-        if await handle_menu_callback(self, msg, data):
+        if data.startswith("upg:"):
+            if (
+                can_maintain(self._config, self._agent_name, msg, callback.from_user)
+                and msg.from_user
+                and msg.from_user.id == self._bot.id
+                and msg.reply_markup
+                and any(
+                    button.callback_data == data and button.text != data
+                    for row in msg.reply_markup.inline_keyboard
+                    for button in row
+                )
+            ):
+                await self._handle_upgrade_callback(
+                    chat_id, msg.message_id, data, thread_id=thread_id
+                )
+            return
+        if is_maintenance_command(data) or await handle_menu_callback(self, msg, data):
             return
 
         # Resolve display label before data gets rewritten
@@ -1219,10 +1244,6 @@ class TelegramBot:
         chat_id = key.chat_id
         if data.startswith(MQ_PREFIX):
             await self._handle_queue_cancel(chat_id, data)
-            return True
-
-        if data.startswith("upg:"):
-            await self._handle_upgrade_callback(chat_id, message_id, data, thread_id=thread_id)
             return True
 
         from ductor_bot.orchestrator.selectors.session_selector import is_session_selector_callback
@@ -1358,7 +1379,7 @@ class TelegramBot:
 
     async def _on_message(self, message: Message) -> None:
         text = await self._resolve_text(message)
-        if text is None:
+        if text is None or is_maintenance_command(text):
             return
 
         key = get_session_key(message)
