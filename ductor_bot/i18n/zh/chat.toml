@@ -389,6 +389,7 @@ topic_reset = "已为 **{name}** 开始新会话（{provider}）。"
 # -- Transport-specific --------------------------------------------------------
 
 [telegram]
+download_failed = "无法下载该文件。"
 group_rejected = "这个机器人无权在本群使用。"
 channel_not_whitelisted = "此频道不在白名单中，已退出。"
 where_header = "**聊天一览**"

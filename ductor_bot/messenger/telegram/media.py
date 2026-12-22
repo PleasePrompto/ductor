@@ -17,6 +17,7 @@ from ductor_bot.files.prompt import build_media_prompt as _build_media_prompt_ge
 from ductor_bot.files.storage import prepare_destination as _prepare_destination
 from ductor_bot.files.storage import sanitize_filename as _sanitize_filename
 from ductor_bot.files.storage import update_index
+from ductor_bot.i18n import t
 
 if TYPE_CHECKING:
     from aiogram import Bot
@@ -43,6 +44,11 @@ def has_media(message: Message) -> bool:
     )
 
 
+def is_reply_to_bot(message: Message, bot_id: int | None) -> bool:
+    reply = message.reply_to_message
+    return bool(bot_id is not None and reply and reply.from_user and reply.from_user.id == bot_id)
+
+
 def is_message_addressed(
     message: Message,
     bot_id: int | None,
@@ -53,12 +59,7 @@ def is_message_addressed(
     Works for both media (caption entities) and plain text (text entities).
     Checks reply-to-bot, @botname mentions, and /cmd@botname commands.
     """
-    if (
-        message.reply_to_message
-        and message.reply_to_message.from_user
-        and bot_id is not None
-        and message.reply_to_message.from_user.id == bot_id
-    ):
+    if is_reply_to_bot(message, bot_id):
         return True
 
     tag = f"@{bot_username}" if bot_username else None
@@ -135,18 +136,20 @@ async def resolve_media_text(
     message: Message,
     telegram_files_dir: Path,
     workspace: Path,
+    *,
+    notify_on_error: bool = True,
 ) -> str | None:
     """Download media from *message*, update index, return agent prompt.
 
     Returns ``None`` if the download fails or the message has no media.
     """
-    await asyncio.to_thread(telegram_files_dir.mkdir, parents=True, exist_ok=True)
-
     try:
+        await asyncio.to_thread(telegram_files_dir.mkdir, parents=True, exist_ok=True)
         info = await download_media(bot, message, telegram_files_dir)
-    except (TelegramAPIError, OSError):
-        logger.exception("Failed to download media from chat=%d", message.chat.id)
-        await message.answer("Could not download that file.")
+    except (TelegramAPIError, OSError) as exc:
+        logger.warning("Telegram media download failed (%s)", type(exc).__name__)
+        if notify_on_error:
+            await message.answer(t("telegram.download_failed"))
         return None
 
     if info is None:

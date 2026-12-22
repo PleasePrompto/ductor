@@ -52,6 +52,7 @@ from ductor_bot.messenger.telegram.media import (
     has_media,
     is_command_for_others,
     is_message_addressed,
+    is_reply_to_bot,
     resolve_media_text,
     should_drop_in_group,
 )
@@ -66,6 +67,7 @@ from ductor_bot.messenger.telegram.menu import (
     picker_commands,
 )
 from ductor_bot.messenger.telegram.message_dispatch import (
+    Delivery,
     NonStreamingDispatch,
     StreamingDispatch,
     run_non_streaming_message,
@@ -197,6 +199,7 @@ class TelegramBot:
             lock_pool=self._lock_pool,
             topic_names=self._topic_names,
             group_mention_only=config.group_mention_only,
+            quiet_groups=config.group_quiet != "off",
         )
         self._sequential.set_bot(self._bot)
         self._sequential.set_interrupt_handler(self._on_interrupt)
@@ -417,6 +420,10 @@ class TelegramBot:
 
     def _on_auth_hot_reload(self, config: AgentConfig, hot: dict[str, object]) -> None:
         """Update auth sets and language in-place when config is hot-reloaded."""
+        if "group_mention_only" in hot or "group_quiet" in hot:
+            self._sequential.set_group_filters(
+                mention_only=config.group_mention_only, quiet=config.group_quiet != "off"
+            )
         if "allowed_user_ids" in hot:
             self._allowed_users.clear()
             self._allowed_users.update(config.allowed_user_ids)
@@ -1377,6 +1384,14 @@ class TelegramBot:
 
     # -- Messages --------------------------------------------------------------
 
+    def _group_delivery(self, message: Message) -> Delivery:
+        mode = self._config.group_quiet
+        if mode == "off" or message.chat.type not in ("group", "supergroup"):
+            return "normal"
+        if mode == "reply_only" and not is_reply_to_bot(message, self._bot_id):
+            return "silent"
+        return "quiet"
+
     async def _on_message(self, message: Message) -> None:
         text = await self._resolve_text(message)
         if text is None or is_maintenance_command(text):
@@ -1384,7 +1399,12 @@ class TelegramBot:
 
         key = get_session_key(message)
         thread_id = get_thread_id(message)
-        logger.debug("Message text=%s", text[:80])
+        delivery = self._group_delivery(message)
+        if delivery != "normal":
+            await self._handle_non_streaming(
+                message, key, text, thread_id=thread_id, delivery=delivery
+            )
+            return
 
         # #63: status_reaction (stage-based) wins over seen_reaction (one-shot).
         # Both enabled would fight over the same Telegram emoji slot.
@@ -1422,7 +1442,15 @@ class TelegramBot:
         if has_media(message):
             paths = self._orch.paths
             media_prompt = await resolve_media_text(
-                self._bot, message, paths.telegram_files_dir, paths.workspace
+                self._bot,
+                message,
+                paths.telegram_files_dir,
+                paths.workspace,
+                notify_on_error=message.chat.type not in ("group", "supergroup")
+                or (
+                    self._config.group_media_error_notify
+                    and self._group_delivery(message) != "silent"
+                ),
             )
             if media_prompt is None:
                 return None
@@ -1462,6 +1490,7 @@ class TelegramBot:
         text: str,
         *,
         thread_id: int | None = None,
+        delivery: Delivery = "normal",
     ) -> None:
         """Non-streaming flow: one-shot orchestrator call -> Telegram delivery.
 
@@ -1478,6 +1507,7 @@ class TelegramBot:
                 allowed_roots=self.file_roots(self._orch.paths),
                 message=reply_to,
                 reply_to=reply_to,
+                delivery=delivery,
                 thread_id=thread_id,
                 scene_config=self._config.scene,
             ),

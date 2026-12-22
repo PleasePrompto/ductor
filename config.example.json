@@ -33,6 +33,8 @@
     "allowed_user_ids": [123456789],
     "allowed_group_ids": [-1001234567890, -1009876543210],
     "group_mention_only": false,
+    "group_quiet": "off",
+    "group_media_error_notify": true,
     "matrix": {
         "homeserver": "https://matrix-client.matrix.org",
         "user_id": "@your_bot:matrix.org",

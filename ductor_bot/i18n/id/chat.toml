@@ -390,6 +390,7 @@ topic_reset = "Sesi baru untuk **{name}** ({provider})."
 # -- Transport-specific --------------------------------------------------------
 
 [telegram]
+download_failed = "File tidak dapat diunduh."
 group_rejected = "Bot ini tidak diizinkan untuk grup ini."
 channel_not_whitelisted = "Saluran ini tidak ada di whitelist, saya keluar."
 where_header = "**Lokasi**"

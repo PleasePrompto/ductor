@@ -270,6 +270,24 @@ class TestAuthMiddleware:
 class TestSequentialMiddleware:
     """Test dedup + per-chat sequential lock."""
 
+    async def test_quiet_group_still_queues_without_notifying(self) -> None:
+        from ductor_bot.messenger.telegram.middleware import SequentialMiddleware
+
+        mw = SequentialMiddleware(quiet_groups=True)
+        bot = AsyncMock()
+        mw.set_bot(bot)
+        msg = _make_message(chat_id=-1, text="observe", chat_type="group")
+        handler = AsyncMock()
+        async with mw.get_lock((-1, None)):
+            pending = asyncio.create_task(mw(handler, msg, {}))
+            await asyncio.sleep(0)
+            assert mw.has_pending(-1)
+            handler.assert_not_called()
+        await pending
+        handler.assert_awaited_once()
+        bot.send_message.assert_not_called()
+        bot.delete_message.assert_not_called()
+
     async def test_unaddressed_group_message_dropped_before_queue(self) -> None:
         """In mention_only mode, an unaddressed group message must be dropped
         before the queue indicator is sent — otherwise users see a misleading

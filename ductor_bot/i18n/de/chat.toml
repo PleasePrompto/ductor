@@ -391,6 +391,7 @@ topic_reset = "Neue Session für **{name}** ({provider})."
 # -- Transport-spezifisch -----------------------------------------------------
 
 [telegram]
+download_failed = "Die Datei konnte nicht heruntergeladen werden."
 group_rejected = "Dieser Bot ist für diese Gruppe nicht autorisiert."
 channel_not_whitelisted = "Dieser Kanal ist nicht freigeschaltet, ich verlasse ihn."
 where_header = "**Wo**"

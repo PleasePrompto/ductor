@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from ductor_bot.cli.coalescer import CoalesceConfig, StreamCoalescer
 from ductor_bot.messenger.telegram.sender import (
@@ -150,6 +151,9 @@ def _format_reasoning_chunk(text: str) -> str:
     return f"**Thinking**\n\n{normalized}"
 
 
+Delivery = Literal["normal", "quiet", "silent"]
+
+
 @dataclass(slots=True)
 class NonStreamingDispatch:
     """Input payload for one non-streaming message turn.
@@ -172,6 +176,7 @@ class NonStreamingDispatch:
     reply_to: Message | None = None
     thread_id: int | None = None
     scene_config: SceneConfig | None = None
+    delivery: Delivery = "normal"
 
 
 @dataclass(slots=True)
@@ -197,7 +202,8 @@ async def run_non_streaming_message(
     # message (``dispatch.message``), mirroring the streaming path. Using
     # ``reply_to`` instead risked landing reactions on a prior bot message
     # when a callback query repurposed ``reply_to`` for the outgoing reply.
-    reaction_target = dispatch.message
+    quiet = dispatch.delivery != "normal"
+    reaction_target = None if quiet else dispatch.message
     tracker = ReactionTracker(
         dispatch.bot,
         dispatch.key.chat_id,
@@ -206,9 +212,16 @@ async def run_non_streaming_message(
     )
     try:
         await tracker.set_thinking()
-        async with TypingContext(dispatch.bot, dispatch.key.chat_id, thread_id=dispatch.thread_id):
+        typing = (
+            nullcontext()
+            if quiet
+            else TypingContext(dispatch.bot, dispatch.key.chat_id, thread_id=dispatch.thread_id)
+        )
+        async with typing:
             result = await dispatch.orchestrator.handle_message(dispatch.key, dispatch.text)
 
+        if dispatch.delivery == "silent" or (quiet and result.text.strip() == "<<SILENT_ACK>>"):
+            return result.text
         footer = _build_footer(result, dispatch.scene_config)
         result.text += footer
         reply_id = dispatch.reply_to.message_id if dispatch.reply_to else None

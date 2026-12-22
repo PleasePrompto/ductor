@@ -90,6 +90,8 @@ Changes take effect on the next CLI invocation (mtime-based cache invalidation, 
 | `allowed_user_ids` | `list[int]` | `[]` | Telegram user allowlist (applies in both private and group chats) |
 | `allowed_group_ids` | `list[int]` | `[]` | Telegram group allowlist (which groups the bot can operate in; default `[]` = no groups, fail-closed). In groups, both the group and the user must be allowlisted |
 | `allowed_channel_ids` | `list[int]` | `[]` | Telegram channel allowlist for join/audit behavior; unauthorized channels are auto-left |
+| `group_quiet` | `str` | `"off"` | Telegram groups only. `"no_indicators"` sends only final replies. `"reply_only"` also hides replies unless the user replied to the bot. Both still process permitted messages and suppress an exact `<<SILENT_ACK>>` result |
+| `group_media_error_notify` | `bool` | `true` | Set to `false` to log Telegram group download errors without posting them. Private chats always receive feedback |
 | `group_mention_only` | `bool` | `false` | Mention/reply gating in group rooms. Telegram: filter only (no auth bypass). Matrix: in non-DM rooms this bypasses `allowed_users` and uses room + mention/reply as gate |
 | `matrix` | `MatrixConfig` | see below | Matrix homeserver connection (required when `transport=matrix`) |
 | `streaming` | `StreamingConfig` | see below | Streaming tuning |
@@ -597,7 +599,7 @@ Hot-reloadable top-level fields:
 - `permission_mode`, `file_access`, `user_timezone`
 - `streaming`, `heartbeat`, `cleanup`, `cli_parameters`, `scene`, `image`, `language`
 - `cli_cwd` and `project_roots` (working directory changes apply on the next turn)
-- `allowed_user_ids`, `allowed_group_ids`, `group_mention_only`
+- `allowed_user_ids`, `allowed_group_ids`, `group_mention_only`, `group_quiet`, `group_media_error_notify`
 
 Current non-hot fields that often surprise people:
 
