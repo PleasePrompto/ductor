@@ -15,6 +15,12 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from aiogram.types import Message
 
+# Limit the cost of flattening an untrusted forwarded block tree. Quotes and
+# style markers can expand the final text beyond the original payload size.
+_MAX_DEPTH = 32
+_MAX_NODES = 4096
+_MAX_CHARS = 64 * 1024
+
 _BOLD = "bold"
 _ITALIC = "italic"
 _CODE = "code"
@@ -47,12 +53,10 @@ def rich_message_to_text(message: Message) -> str | None:
         return None
 
     blocks = _field(rich, "blocks")
-    if not blocks:
+    if not isinstance(blocks, (list, tuple)) or not blocks or not _valid_tree(blocks):
         return None
-
-    rendered = [_block_to_text(block) for block in blocks]
-    text = "\n\n".join(part for part in rendered if part)
-    return text or None
+    text = _blocks_to_text(blocks)
+    return text if text and len(text) <= _MAX_CHARS else None
 
 
 def _field(node: Any, name: str) -> Any:
@@ -60,6 +64,46 @@ def _field(node: Any, name: str) -> Any:
     if isinstance(node, dict):
         return node.get(name)
     return getattr(node, name, None)
+
+
+def _children(node: Any) -> list[Any]:
+    """Check fields the renderer will traverse, including optional inline text."""
+    children = []
+    for field in ("blocks", "items", "text", "label", "expression", "emoji", "alternative_text"):
+        value = _field(node, field)
+        if value is None:
+            continue
+        if field in ("blocks", "items") and not isinstance(value, (list, tuple)):
+            raise ValueError("Invalid rich message collection")
+        if field in ("emoji", "alternative_text") and not isinstance(value, str):
+            raise ValueError("Invalid rich message emoji")
+        children.append(value)
+    return children
+
+
+def _valid_tree(blocks: list[Any] | tuple[Any, ...]) -> bool:
+    """Bound nesting, total node count and text before recursive formatting."""
+    pending: list[tuple[Any, int]] = [(blocks, 0)]
+    remaining = _MAX_NODES
+    chars = 0
+    while pending:
+        node, depth = pending.pop()
+        remaining -= 1
+        if depth > _MAX_DEPTH:
+            return False
+        if isinstance(node, str):
+            chars += len(node)
+            if chars > _MAX_CHARS:
+                return False
+            continue
+        try:
+            children = node if isinstance(node, (list, tuple)) else _children(node)
+        except ValueError:
+            return False
+        if len(children) + len(pending) > remaining:
+            return False
+        pending.extend((child, depth + 1) for child in children)
+    return True
 
 
 def _block_to_text(block: Any) -> str:
@@ -75,7 +119,7 @@ def _block_to_text(block: Any) -> str:
         size = _field(block, "size") or 3
         try:
             level = max(1, min(6, int(size) - 1))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             level = 3
         return f"{'#' * level} {_text_to_markdown(_field(block, 'text'))}".rstrip()
     if kind == "block_quotation":
@@ -115,12 +159,9 @@ def _text_to_markdown(node: Any) -> str:
         return "".join(_text_to_markdown(item) for item in node)
 
     kind = _field(node, "type")
-    if kind == "hashtag":
-        return str(_field(node, "text") or "")
-    if kind in ("custom_emoji", "emoji"):
-        return str(
-            _field(node, "emoji") or _field(node, "alternative_text") or _field(node, "text") or ""
-        )
+    if kind in ("hashtag", "custom_emoji", "emoji"):
+        value = _field(node, "emoji") or _field(node, "alternative_text") or _field(node, "text")
+        return value if isinstance(value, str) else ""
     return _apply_text_style(kind, _node_body(node))
 
 
