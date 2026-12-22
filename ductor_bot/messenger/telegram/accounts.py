@@ -22,6 +22,8 @@ from ductor_bot.i18n import t
 from ductor_bot.messenger.telegram.permissions import is_private_operator
 
 if TYPE_CHECKING:
+    from aiogram.types import User
+
     from ductor_bot.config import AgentConfig
 
 logger = logging.getLogger(__name__)
@@ -61,15 +63,16 @@ class AccountMiddleware(BaseMiddleware):
         if isinstance(event, Message) and event.text:
             command = event.text.split(maxsplit=1)
             if command and command[0].partition("@")[0].lower() == "/account":
-                if event.from_user and self._allowed(event, event.from_user.id):
-                    await self._show(event)
+                await self.show_for(event, event.from_user)
                 return None
         if isinstance(event, CallbackQuery) and (event.data or "").startswith("account:"):
             await self._select(event)
             return None
         return await handler(event, data)
 
-    async def _show(self, message: Message) -> None:
+    async def show_for(self, message: Message, actor: User | None) -> None:
+        if not actor or not self._allowed(message, actor.id):
+            return
         nonce = secrets.token_urlsafe(12)
         buttons = [
             [InlineKeyboardButton(text=alias, callback_data=f"account:{nonce}:{alias}")]

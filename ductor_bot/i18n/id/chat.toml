@@ -296,7 +296,19 @@ unknown_action = "Tindakan tidak dikenal. Daftar cron disegarkan."
 
 # -- Welcome (Telegram) -------------------------------------------------------
 
+[skills]
+help = "Lihat keahlian lokal"
+available = "{count} keahlian lokal"
+local = "Pilih grup. Keahlian bawaan CLI tidak ditampilkan."
+copy = "Ketuk perintah untuk menyalin. Tempel, tambahkan permintaan, lalu kirim."
+manual = "Hanya manual"
+empty = "Tidak ada keahlian lokal."
+unknown = "Keahlian tidak ditemukan."
+
 [menu]
+skills = "Keahlian"
+account = "Akun Claude"
+info = "Info"
 home = "Menu"
 open = "Buka menu"
 model = "Model"

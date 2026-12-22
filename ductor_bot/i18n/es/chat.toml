@@ -297,7 +297,19 @@ unknown_action = "Acción desconocida. Lista de cron actualizada."
 
 # -- Bienvenida (Telegram) ----------------------------------------------------
 
+[skills]
+help = "Ver habilidades locales"
+available = "{count} habilidades locales"
+local = "Elige un grupo. No se incluyen las habilidades integradas de la CLI."
+copy = "Toca un comando para copiarlo. Pégalo, añade tu petición y envíalo."
+manual = "Solo manual"
+empty = "No se encontraron habilidades locales."
+unknown = "Habilidad no encontrada."
+
 [menu]
+skills = "Habilidades"
+account = "Cuenta de Claude"
+info = "Información"
 home = "Menú"
 open = "Abrir menú"
 model = "Modelo"

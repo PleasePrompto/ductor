@@ -297,7 +297,19 @@ unknown_action = "Unbekannte Aktion. Cron-Liste wurde aktualisiert."
 
 # -- Willkommen (Telegram) ----------------------------------------------------
 
+[skills]
+help = "Lokale Skills ansehen"
+available = "{count} lokale Skills"
+local = "Wähle eine Gruppe. Eingebaute CLI-Skills fehlen in dieser Liste."
+copy = "Tippe zum Kopieren auf einen Befehl. Füge ihn ein, ergänze deinen Auftrag und sende ihn ab."
+manual = "Nur manuell"
+empty = "Keine lokalen Skills gefunden."
+unknown = "Skill nicht gefunden."
+
 [menu]
+skills = "Skills"
+account = "Claude-Konto"
+info = "Info"
 home = "Menü"
 open = "Menü öffnen"
 model = "Modell"
