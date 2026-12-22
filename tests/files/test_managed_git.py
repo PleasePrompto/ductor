@@ -270,3 +270,40 @@ def test_git_config_requires_explicit_private_operator_and_safe_destination(tmp_
         file_git_projects=[project],
     )
     assert configured.file_git_projects[0].root == tmp_path
+
+
+async def test_remote_branch_rewind_during_approval_cannot_publish(project, monkeypatch):
+    from ductor_bot.files import managed_git
+
+    root = project.root
+    remote = root.parent / "origin.git"
+    first = git(remote, "rev-parse", "HEAD")
+    commit(root, "second")
+    await execute_sync(await prepare_sync(project, "push"))
+    commit(root, "third")
+    plan = await prepare_sync(project, "push")
+    original = managed_git._sandbox_git
+
+    def rewind_before_push(sandbox, candidate, *args):
+        if args[0] == "push":
+            # A normal fast-forward guard would accept this unexpected older tip.
+            git(remote, "update-ref", "refs/heads/main", first, plan.remote)
+        return original(sandbox, candidate, *args)
+
+    monkeypatch.setattr(managed_git, "_sandbox_git", rewind_before_push)
+    with pytest.raises(GitError):
+        await execute_sync(plan)
+    assert git(remote, "rev-parse", "HEAD") == first
+
+
+async def test_pull_rejects_link_in_incoming_tree(project):
+    root = project.root
+    git(root.parent, "clone", "origin.git", "second")
+    other = root.parent / "second"
+    (other / "link").symlink_to("../private")
+    git(other, "add", "link")
+    git(other, "commit", "-m", "add link")
+    git(other, "push")
+    with pytest.raises(GitError, match="manual review"):
+        await prepare_sync(project, "pull")
+    assert not (root / "link").is_symlink()
