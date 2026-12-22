@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from ductor_bot.cli.stream_events import (
@@ -16,6 +17,16 @@ from ductor_bot.cli.stream_events import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+_THINKING = re.compile(r"<thinking>.*?(?:</thinking>|\Z)", re.IGNORECASE | re.DOTALL)
+
+
+def _visible_text(value: object) -> str:
+    """Keep the answer if a mislabeled assistant item also contains a thinking block."""
+    if not isinstance(value, str):
+        return ""
+    return _THINKING.sub("", value).strip() if "<thinking>" in value.lower() else value
 
 
 def _tool_parameters(item: dict[str, Any]) -> dict[str, Any] | None:
@@ -37,6 +48,7 @@ def parse_codex_jsonl(raw: str) -> tuple[str, str | None, dict[str, Any] | None]
     thread_id: str | None = None
     usage: dict[str, Any] | None = None
 
+    seen: set[str] = set()
     for raw_line in lines:
         stripped = raw_line.strip()
         if not stripped:
@@ -48,11 +60,13 @@ def parse_codex_jsonl(raw: str) -> tuple[str, str | None, dict[str, Any] | None]
 
         thread_id = _extract_thread_id(data, thread_id)
         usage = _extract_usage(data, usage)
-        # Only clear pre-tool "thinking" text on item.started; clearing on
-        # item.updated / item.completed would discard the final agent response
-        # if the model emits it before calling a tool.
-        if _is_tool_item(data) and data.get("type") == "item.started":
-            result_parts.clear()
+        item = data.get("item")
+        if isinstance(item, dict) and _tool_event(item, data.get("type")):
+            tool_id = item.get("id")
+            if not isinstance(tool_id, str) or tool_id not in seen:
+                result_parts.clear()
+                if isinstance(tool_id, str):
+                    seen.add(tool_id)
         _extract_text(data, result_parts)
 
     return "\n".join(result_parts).strip(), thread_id, usage
@@ -101,13 +115,16 @@ def _extract_usage(data: dict[str, Any], current: dict[str, Any] | None) -> dict
     return current
 
 
-def _is_tool_item(data: dict[str, Any]) -> bool:
-    """Return True if the event represents a tool invocation."""
-    item = data.get("item")
-    if not isinstance(item, dict):
+def _tool_event(item: dict[str, Any], event_type: object) -> bool:
+    """File changes can have a completion event without an earlier start."""
+    kind = item.get("type")
+    if not isinstance(kind, str):
         return False
-    item_type = item.get("type", "")
-    return item_type in _CODEX_ITEM_TOOL_MAP or item_type == "mcp_tool_call"
+    if kind == "file_change" and event_type == "item.completed":
+        return True
+    return event_type == "item.started" and (
+        kind in _CODEX_ITEM_TOOL_MAP or kind in {"mcp_tool_call", "collab_tool_call"}
+    )
 
 
 def _extract_text(data: dict[str, Any], parts: list[str]) -> None:
@@ -137,7 +154,7 @@ def _extract_item_text(data: dict[str, Any], parts: list[str], event_type: str) 
         and item.get("type") == "agent_message"
         and event_type == "item.completed"
     ):
-        text = item.get("text", "")
+        text = _visible_text(item.get("text"))
         if text:
             parts.append(text)
 
@@ -146,7 +163,7 @@ def _extract_message_blocks(data: dict[str, Any], parts: list[str]) -> None:
     """Extract text blocks from a ``message`` event."""
     for block in data.get("content", []):
         if isinstance(block, dict) and block.get("type") == "text":
-            text = block.get("text", "")
+            text = _visible_text(block.get("text"))
             if text:
                 parts.append(text)
 
@@ -157,7 +174,7 @@ def _extract_fallback_text(data: dict[str, Any], parts: list[str]) -> None:
     if isinstance(item, dict) and isinstance(item.get("text"), str):
         item_type = str(item.get("type", "")).lower()
         if item_type in ("", "agent_message"):
-            parts.append(item["text"])
+            parts.append(_visible_text(item["text"]))
 
 
 # -- Normalised single-line parser --
@@ -178,7 +195,7 @@ def parse_codex_stream_event(line: str) -> list[StreamEvent]:
 
     data = _try_parse_json(stripped)
     if data is None:
-        logger.warning("Codex line unparseable: %s", stripped[:100])
+        logger.warning("Skipping malformed Codex event")
         return []
 
     return _dispatch_codex_event(data)
@@ -238,7 +255,7 @@ def _parse_codex_item(data: dict[str, Any]) -> list[StreamEvent]:
     if item_type == "agent_message":
         if event_type != "item.completed":
             return []
-        text = item.get("text", "")
+        text = _visible_text(item.get("text"))
         return [AssistantTextDelta(type="assistant", text=text)] if text else []
 
     if item_type == "reasoning":
@@ -248,32 +265,23 @@ def _parse_codex_item(data: dict[str, Any]) -> list[StreamEvent]:
 
 
 def _parse_tool_item(item: dict[str, Any], item_type: str, event_type: str) -> list[StreamEvent]:
-    """Extract tool indicator from a Codex item (``item.started`` only)."""
-    if event_type != "item.started":
+    """Normalize tool labels without interpreting tool arguments as assistant output."""
+    if not _tool_event(item, event_type):
         return []
-    if item_type == "mcp_tool_call":
-        name = item.get("name") or item.get("tool_name") or "MCP"
-        return [
-            ToolUseEvent(
-                type="assistant",
-                tool_name=str(name),
-                tool_id=item.get("id"),
-                parameters=_tool_parameters(item),
-            )
-        ]
-    tool_name = _CODEX_ITEM_TOOL_MAP.get(item_type)
-    return (
-        [
-            ToolUseEvent(
-                type="assistant",
-                tool_name=tool_name,
-                tool_id=item.get("id"),
-                parameters=_tool_parameters(item),
-            )
-        ]
-        if tool_name
-        else []
-    )
+    if item_type in {"mcp_tool_call", "collab_tool_call"}:
+        fallback = "MCP" if item_type == "mcp_tool_call" else "Agent"
+        name = item.get("name") or item.get("tool_name") or item.get("tool") or fallback
+    else:
+        name = _CODEX_ITEM_TOOL_MAP[item_type]
+    tool_id = item.get("id")
+    return [
+        ToolUseEvent(
+            type="assistant",
+            tool_name=str(name),
+            tool_id=tool_id if isinstance(tool_id, str) else None,
+            parameters=_tool_parameters(item),
+        )
+    ]
 
 
 class CodexThinkingFilter:
@@ -287,6 +295,7 @@ class CodexThinkingFilter:
 
     def __init__(self) -> None:
         self._buffered: list[StreamEvent] = []
+        self._tools: set[str] = set()
 
     def process(self, event: StreamEvent) -> list[StreamEvent]:
         """Process one event, returning zero or more events to emit."""
@@ -295,6 +304,10 @@ class CodexThinkingFilter:
             return []
 
         if isinstance(event, ToolUseEvent):
+            if event.tool_id is not None:
+                if event.tool_id in self._tools:
+                    return []
+                self._tools.add(event.tool_id)
             self._buffered.clear()
             return [event]
 

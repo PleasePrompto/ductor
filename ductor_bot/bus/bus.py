@@ -6,7 +6,7 @@ import logging
 import secrets
 from typing import Protocol, runtime_checkable
 
-from ductor_bot.bus.envelope import DeliveryMode, Envelope, LockMode
+from ductor_bot.bus.envelope import DeliveryMode, Envelope, LockMode, Origin
 from ductor_bot.bus.lock_pool import LockPool
 
 logger = logging.getLogger(__name__)
@@ -176,28 +176,36 @@ class MessageBus:
 
         # Cascading fallback: target transport not registered at all.
         if not matching and others:
-            envelope.delivered = False
-            envelope.delivery_error = f"transport '{target_transport}' unavailable"
-            logger.warning(
-                "Transport '%s' not available for envelope origin=%s, falling back to %s",
-                target_transport,
-                envelope.origin.value,
-                others[0].transport_name,
-            )
-            fallback_env = Envelope(
-                origin=envelope.origin,
-                chat_id=0,
-                result_text=(
-                    f"**Delivery fallback**\n\n"
-                    f"Target transport '{target_transport}' is not available.\n\n"
-                    f"---\n{envelope.result_text or ''}"
-                ),
-                status=envelope.status,
-                delivery=DeliveryMode.BROADCAST,
-                lock_mode=envelope.lock_mode,
-                metadata=envelope.metadata,
-            )
-            try:
-                await others[0].deliver_broadcast(fallback_env)
-            except Exception:
-                logger.exception("Fallback delivery also failed")
+            await self._fallback(envelope, others[0])
+
+    @staticmethod
+    async def _fallback(envelope: Envelope, transport: TransportAdapter) -> None:
+        target_transport = envelope.transport
+        envelope.delivered = False
+        envelope.delivery_error = f"transport '{target_transport}' unavailable"
+        if envelope.origin == Origin.WEBHOOK_CRON:
+            logger.warning("Skipping targeted webhook: transport unavailable")
+            return
+        logger.warning(
+            "Transport '%s' not available for envelope origin=%s, falling back to %s",
+            target_transport,
+            envelope.origin.value,
+            transport.transport_name,
+        )
+        fallback_env = Envelope(
+            origin=envelope.origin,
+            chat_id=0,
+            result_text=(
+                f"**Delivery fallback**\n\n"
+                f"Target transport '{target_transport}' is not available.\n\n"
+                f"---\n{envelope.result_text or ''}"
+            ),
+            status=envelope.status,
+            delivery=DeliveryMode.BROADCAST,
+            lock_mode=envelope.lock_mode,
+            metadata=envelope.metadata,
+        )
+        try:
+            await transport.deliver_broadcast(fallback_env)
+        except Exception:
+            logger.exception("Fallback delivery also failed")

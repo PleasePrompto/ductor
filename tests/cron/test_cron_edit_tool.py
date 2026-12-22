@@ -271,3 +271,11 @@ def test_cron_edit_rejects_invalid_transport(tmp_path: Path) -> None:
     _add_job(tmp_path, "bad-transport")
     result = _run(tmp_path, TOOL_EDIT, ["bad-transport", "--transport", "carrier-pigeon"])
     assert result.returncode == 2  # argparse rejects invalid choice
+
+
+def test_cron_edit_opt_in_and_out_of_context(tmp_path: Path) -> None:
+    _add_job(tmp_path, "brief")
+    for option, expected in (("--inject-into-session", True), ("--no-inject-into-session", False)):
+        result = _run(tmp_path, TOOL_EDIT, ["brief", option])
+        assert result.returncode == 0
+        assert _job(tmp_path, "brief")["inject_into_session"] is expected

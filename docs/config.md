@@ -97,6 +97,7 @@ Changes take effect on the next CLI invocation (mtime-based cache invalidation, 
 | `heartbeat` | `HeartbeatConfig` | see below | Background heartbeat config |
 | `memory_flush` | `MemoryFlushConfig` | see below | Silent pre-compaction memory flush after streaming compact boundaries |
 | `memory_reflection` | `MemoryReflectionConfig` | see below | Optional periodic memory reflection hook |
+| `memory_guard` | `MemoryGuardConfig` | see below | Owner alerts and an optional byte limit for injected memory |
 | `memory_compaction` | `MemoryCompactionConfig` | see below | LLM-driven `MAINMEMORY.md` compaction policy |
 | `cleanup` | `CleanupConfig` | see below | Daily file-retention cleanup |
 | `webhooks` | `WebhookConfig` | see below | Webhook HTTP server config |
@@ -250,6 +251,8 @@ Implementation status note:
 | `max_parallel` | `int` | `5` | Max concurrent running tasks per chat in `TaskHub` |
 | `timeout_seconds` | `float` | `3600.0` | Timeout per delegated task run |
 | `finished_retention_hours` | `int` | `168` | Age limit for finished task history (done/failed/cancelled); `0` disables age pruning |
+| `progress_updates` | `bool` | `false` | Show a single temporary progress message per private Telegram chat and topic in Telegram-only installations. Includes the running task count and age of the oldest task. Prompts, tool output and worker responses stay private. |
+| `progress_interval_seconds` | `int` | `30` | Refresh interval and minimum task age in seconds (10–3,600). Ductor removes the status message after work stops. |
 | `finished_keep_last` | `int` | `100` | Max finished tasks kept (newest first); `0` disables count pruning. Age and count are independent limits |
 
 ## `CronDeliveryRetryConfig`
@@ -456,6 +459,20 @@ Runtime behavior:
 
 - implemented as a normal message hook, not as a background observer
 - complements the always-on `MAINMEMORY_REMINDER` hook rather than replacing it
+
+## `MemoryGuardConfig`
+
+Ductor checks `MAINMEMORY.md` on each fresh chat session, including sessions
+that never reach a provider compaction boundary. Once the file exceeds
+`warn_bytes` (default 65,536), Ductor logs a warning and privately notifies
+the first Telegram operator (or first user in `allowed_user_ids` when no
+operators are configured) at most once per agent every
+24 hours. Only the file size is included. The timestamp is saved in
+`memory_warning.json` across restarts.
+
+Set `max_inject_bytes` to cap the UTF-8 copy sent to the CLI. The original
+file and `/memory` remain intact. Zero disables each limit independently.
+By default the copy is unlimited. Restart Ductor after changing these values.
 
 ## `MemoryCompactionConfig`
 

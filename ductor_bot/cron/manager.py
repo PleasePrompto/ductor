@@ -61,6 +61,7 @@ class CronJob:
 
     # Mute delivery on the success path; errors are still delivered (#133)
     silent_on_success: bool = False
+    inject_into_session: bool = False
 
     def __post_init__(self) -> None:
         if not self.created_at:
@@ -89,6 +90,7 @@ class CronJob:
             "topic_id": self.topic_id,
             "transport": self.transport,
             "silent_on_success": self.silent_on_success,
+            "inject_into_session": self.inject_into_session,
         }
         if self.timezone:
             result["timezone"] = self.timezone
@@ -134,6 +136,7 @@ class CronJob:
             topic_id=data.get("topic_id"),
             transport=data.get("transport", "tg"),
             silent_on_success=data.get("silent_on_success", False),
+            inject_into_session=data.get("inject_into_session") is True,
         )
 
 

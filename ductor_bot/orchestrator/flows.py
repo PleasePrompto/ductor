@@ -27,7 +27,7 @@ from ductor_bot.text.response_format import (
     session_error_text,
     timeout_error_text,
 )
-from ductor_bot.workspace.loader import build_appended_files_block, read_mainmemory
+from ductor_bot.workspace.loader import build_appended_files_block
 
 if TYPE_CHECKING:
     from ductor_bot.orchestrator.core import Orchestrator
@@ -129,7 +129,7 @@ async def _prepare_normal(
 
     append_prompt = None
     if is_new:
-        mainmemory = await asyncio.to_thread(read_mainmemory, orch.paths)
+        mainmemory = await orch.memory_guard.read(orch.config)
         if mainmemory.strip():
             append_prompt = mainmemory
 
@@ -151,6 +151,7 @@ async def _prepare_normal(
         model=req_model,
     )
     prompt = orch._hook_registry.apply(text, hook_ctx)
+    prompt = orch._observers.automation_context.apply(key, prompt)
 
     timeout_secs = resolve_timeout(orch._config, "normal")
     request = AgentRequest(

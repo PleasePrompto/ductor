@@ -95,6 +95,7 @@ interrupted_body = "Sebuah tugas terputus saat restart.\n`{preview}`\nSilakan ki
 # -- Memory --------------------------------------------------------------------
 
 [memory]
+size_warning = "Ukuran MAINMEMORY.md mencapai {size} byte. Pertimbangkan untuk meringkas entri lama."
 header = "**Memori Utama**"
 empty = "Kosong. Agen akan membangun memori saat Anda berinteraksi."
 empty_tip = "*Tips: Minta agen Anda untuk \"mengingat\" sesuatu untuk memulai.*"

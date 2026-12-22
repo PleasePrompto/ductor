@@ -96,6 +96,7 @@ interrupted_body = "Une tâche a été interrompue pendant le redémarrage.\n`{p
 # -- Mémoire -------------------------------------------------------------------
 
 [memory]
+size_warning = "MAINMEMORY.md atteint {size} octets. Pensez à résumer les anciennes entrées."
 header = "**Mémoire principale**"
 empty = "Vide. L'agent construira sa mémoire au fil de vos échanges."
 empty_tip = "*Astuce : Demande à ton agent de \"retenir\" quelque chose pour commencer.*"

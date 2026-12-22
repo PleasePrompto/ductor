@@ -20,6 +20,7 @@ from ductor_bot.workspace.loader import build_appended_files_block
 
 if TYPE_CHECKING:
     from ductor_bot.orchestrator.core import Orchestrator
+    from ductor_bot.session import SessionData
 
 logger = logging.getLogger(__name__)
 
@@ -50,9 +51,18 @@ async def _inject_prompt(  # noqa: PLR0913
 
     Backs ``Orchestrator.inject_prompt`` (the ``SessionInjector`` protocol).
     """
+    transport = _transport_id(transport)
     key = SessionKey(transport=transport, chat_id=chat_id, topic_id=topic_id)
-    active = await orch._sessions.get_active(key)
-    resume_id = active.session_id if active else None
+    active: SessionData | None
+    if process_label.startswith("task_question:") and chat_id:
+        # A first task question needs a real session for the user's subsequent answer.
+        model, provider = orch.resolve_runtime_target(orch._config.model)
+        active, _ = await orch._sessions.resolve_session(
+            key, model=model, provider=provider, preserve_existing_target=True
+        )
+    else:
+        active = await orch._sessions.get_active(key)
+    resume_id = (active.session_id or None) if active else None
 
     files_block = await build_appended_files_block(
         orch.paths, orch._config.append_system_prompt_files

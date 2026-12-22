@@ -212,6 +212,7 @@ class TelegramBot:
         self._update_observer: UpdateObserver | None = None
         self._upgrade_lock = asyncio.Lock()
         self._group_audit_task: asyncio.Task[None] | None = None
+        self._progress_task: asyncio.Task[None] | None = None
 
         allowed = set(config.allowed_user_ids)
         allowed_groups = set(config.allowed_group_ids)
@@ -238,12 +239,15 @@ class TelegramBot:
         self._sequential.set_abort_all_handler(self._on_abort_all)
         self._sequential.set_quick_command_handler(self._on_quick_command)
         on_rejected = self._on_group_rejected
-        auth = AuthMiddleware(allowed, allowed_group_ids=allowed_groups, on_rejected=on_rejected)
+        auth = AuthMiddleware(
+            allowed,
+            allowed_group_ids=allowed_groups,
+            on_rejected=on_rejected,
+            operator_ids=frozenset(config.telegram_operator_ids),
+        )
         self._router.message.outer_middleware(auth)
         self._router.message.outer_middleware(self._sequential)
-        self._router.callback_query.outer_middleware(
-            AuthMiddleware(allowed, allowed_group_ids=allowed_groups, on_rejected=on_rejected)
-        )
+        self._router.callback_query.outer_middleware(auth)
 
         self._register_handlers()
         self._register_member_handlers()
@@ -1667,6 +1671,7 @@ class TelegramBot:
     async def shutdown(self) -> None:
         await _cancel_task(self._restart_watcher)
         await _cancel_task(self._group_audit_task)
+        await _cancel_task(self._progress_task)
         if self._update_observer:
             await self._update_observer.stop()
         if self._orchestrator:

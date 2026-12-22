@@ -114,13 +114,16 @@ def from_heartbeat(
 
 
 def from_webhook_cron_result(result: WebhookResult) -> Envelope:
-    """Convert a webhook cron_task result (broadcast)."""
+    """Direct a configured webhook to its Telegram target, otherwise broadcast."""
+    target = result.target
     return Envelope(
         origin=Origin.WEBHOOK_CRON,
-        chat_id=0,
+        chat_id=target.chat_id if target else 0,
+        topic_id=target.topic_id if target else None,
+        transport=target.transport if target else "tg",
         result_text=result.result_text,
         status=result.status,
-        delivery=DeliveryMode.BROADCAST,
+        delivery=DeliveryMode.UNICAST if target else DeliveryMode.BROADCAST,
         lock_mode=LockMode.NONE,
         metadata={
             "hook_id": result.hook_id,

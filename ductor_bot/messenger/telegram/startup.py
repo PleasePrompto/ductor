@@ -132,6 +132,7 @@ async def run_startup(bot: TelegramBot) -> None:
     if bot._orchestrator is None:
         await _run_primary_startup(bot)
 
+    bot._orch.memory_guard.notify = bot.notification_service.notify
     me = await bot.bot_instance.get_me()
     bot._bot_id = me.id
     bot._bot_username = (me.username or "").lower()
@@ -143,3 +144,8 @@ async def run_startup(bot: TelegramBot) -> None:
     # Audit groups on startup and start periodic 24h check
     await bot.audit_groups()
     bot._group_audit_task = asyncio.create_task(bot._run_group_audit_loop())
+
+    if bot._config.tasks.progress_updates and bot._config.transports == ["telegram"]:
+        from ductor_bot.messenger.telegram.task_progress import TaskProgress
+
+        bot._progress_task = asyncio.create_task(TaskProgress(bot).run())
