@@ -1197,7 +1197,9 @@ class TelegramBot:
 
     # -- Callbacks -------------------------------------------------------------
 
-    async def _on_callback_query(self, callback: CallbackQuery) -> None:
+    async def _on_callback_query(  # noqa: C901, PLR0911
+        self, callback: CallbackQuery
+    ) -> None:
         """Handle inline keyboard button presses.
 
         Welcome quick-start (``w:`` prefix), model selector (``ms:`` prefix),
@@ -1236,6 +1238,10 @@ class TelegramBot:
                 await self._handle_upgrade_callback(
                     chat_id, msg.message_id, data, thread_id=thread_id
                 )
+            return
+        if data.startswith("cli:") and not can_maintain(
+            self._config, self._agent_name, msg, callback.from_user
+        ):
             return
         if is_maintenance_command(data) or await handle_menu_callback(
             self, msg, data, actor=callback.from_user

@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from ductor_bot.config import AgentConfig
 from ductor_bot.messenger.telegram.middleware import AuthMiddleware
-from ductor_bot.messenger.telegram.permissions import is_private_operator
+from ductor_bot.messenger.telegram.permissions import is_maintenance_command, is_private_operator
 
 
 @pytest.mark.parametrize(
@@ -35,6 +35,13 @@ def test_operator_mode_fails_closed(extra: dict[str, object]) -> None:
                 **extra,
             }
         )
+
+
+def test_cli_install_is_maintenance_command() -> None:
+    assert is_maintenance_command("/cli install codex")
+    assert is_maintenance_command("/cli@bot upgrade claude")
+    assert is_maintenance_command("/cli")
+    assert not is_maintenance_command("/model")
 
 
 def test_operator_only_in_own_private_main_chat() -> None:
