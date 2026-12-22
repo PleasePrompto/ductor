@@ -180,6 +180,7 @@ class SequentialMiddleware(BaseMiddleware):
         topic_names: TopicNameCache | None = None,
         *,
         group_mention_only: bool = False,
+        quiet_groups: bool = False,
     ) -> None:
         self._lock_pool = lock_pool if lock_pool is not None else LockPool()
         self._topic_names = topic_names
@@ -193,7 +194,12 @@ class SequentialMiddleware(BaseMiddleware):
         self._bot: Bot | None = None
         self._bot_id: int | None = None
         self._bot_username: str | None = None
-        self._group_mention_only = group_mention_only
+        self.set_group_filters(mention_only=group_mention_only, quiet=quiet_groups)
+
+    def set_group_filters(self, *, mention_only: bool, quiet: bool) -> None:
+        """Keep pre-queue filters aligned with hot-reloaded message settings."""
+        self._group_mention_only = mention_only
+        self._quiet_groups = quiet
 
     @property
     def lock_pool(self) -> LockPool:
@@ -418,7 +424,7 @@ class SequentialMiddleware(BaseMiddleware):
             del self._pending[chat_id]
 
     async def _send_indicator(self, chat_id: int, entry: _QueueEntry, event: Message) -> None:
-        if not self._bot:
+        if not self._bot or (self._quiet_groups and event.chat.type in ("group", "supergroup")):
             return
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[

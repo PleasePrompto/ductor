@@ -6,6 +6,7 @@ import json
 import logging
 import re
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
@@ -483,6 +484,8 @@ class AgentConfig(BaseModel):
     language: str = "en"
     update_check: bool = True
     group_mention_only: bool = False
+    group_quiet: Literal["off", "no_indicators", "reply_only"] = "off"
+    group_media_error_notify: bool = True
     interagent_port: int = 8799
     transport: str = "telegram"  # "telegram" | "matrix" | "slack"
     transports: list[str] = Field(default_factory=list)

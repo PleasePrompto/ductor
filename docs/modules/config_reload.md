@@ -28,7 +28,7 @@ Avoid unnecessary restarts when safe `config.json` fields change.
 - `idle_timeout_minutes`, `session_age_warning_hours`, `daily_reset_hour`, `daily_reset_enabled`
 - `permission_mode`, `file_access`, `user_timezone`
 - `streaming`, `heartbeat`, `cleanup`, `cli_parameters`
-- `allowed_user_ids`, `allowed_group_ids`, `group_mention_only`
+- `allowed_user_ids`, `allowed_group_ids`, `group_mention_only`, `group_quiet`, `group_media_error_notify`
 
 Important runtime nuance:
 

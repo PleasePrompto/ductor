@@ -87,6 +87,11 @@ class TelegramAPI:
                 "can_manage_bots": False,
                 "supports_join_request_queries": False,
             }
+        elif method == "getFile":
+            return web.json_response(
+                {"ok": False, "error_code": 400, "description": "Bad Request: file is too big"},
+                status=400,
+            )
         elif method == "getMyCommands":
             result = self.commands if "scope" not in fields else []
         elif method == "setMyCommands":
@@ -119,19 +124,23 @@ class TelegramAPI:
                     status=429,
                 )
             if method == "sendPhoto":
-                upload = form[fields["photo"].removeprefix("attach://")]
-                assert isinstance(upload, web.FileField)
-                assert upload.file.read(8) == b"\x89PNG\r\n\x1a\n"
-                if self.reject_caption and "caption" in fields:
-                    return web.json_response(
-                        {"ok": False, "error_code": 400, "description": "Bad Request: caption"},
-                        status=400,
-                    )
+                return self._upload_photo(form, fields)
             result = self._record_message(fields)
         else:
             self.unexpected.append(method)
             raise web.HTTPNotImplemented
         return web.json_response({"ok": True, "result": result})
+
+    def _upload_photo(self, form, fields: dict[str, str]) -> web.Response:
+        upload = form[fields["photo"].removeprefix("attach://")]
+        assert isinstance(upload, web.FileField)
+        assert upload.file.read(8) == b"\x89PNG\r\n\x1a\n"
+        if self.reject_caption and "caption" in fields:
+            return web.json_response(
+                {"ok": False, "error_code": 400, "description": "Bad Request: caption"},
+                status=400,
+            )
+        return web.json_response({"ok": True, "result": self._record_message(fields)})
 
     async def _poll(self, request: web.Request, fields: dict[str, str]) -> web.Response:
         if fields.get("offset") == "-1":
@@ -199,7 +208,7 @@ def provider(monkeypatch):
 
 
 @pytest.fixture
-async def api(tmp_path, monkeypatch, aiohttp_server):
+async def api(tmp_path, monkeypatch, aiohttp_server, request):
     connect = socket.socket.connect
 
     def loopback_only(sock, address):
@@ -221,6 +230,7 @@ async def api(tmp_path, monkeypatch, aiohttp_server):
         allowed_group_ids=[_GROUP],
         ductor_home=str(paths.ductor_home),
         update_check=False,
+        **getattr(request, "param", {}),
     )
     bot = TelegramBot(config)
     orch = Orchestrator(config, paths)
@@ -466,4 +476,73 @@ async def test_group_maintenance_commands_and_forged_buttons_are_ignored(
     upgrade.assert_not_called()
     await api.dispatch(_click(9, panel, data))
     upgrade.assert_awaited_once_with(42, 4, data, thread_id=None)
+    provider.assert_not_awaited()
+
+
+@pytest.mark.parametrize("api", [{"group_quiet": "reply_only"}], indirect=True)
+async def test_quiet_group_observes_without_posting_until_replied_to(api, provider):
+    api.bot._bot_id = _BOT["id"]
+    api.bot.config.scene.status_reaction = True
+    await api.dispatch(_message(1, "remember this", chat=_GROUP, topic=11))
+    reply = _message(2, "reply to another user", chat=_GROUP, topic=11)
+    reply["message"]["reply_to_message"] = _message(1, "hello", chat=_GROUP, topic=11)["message"]
+    await api.dispatch(reply)
+    assert provider.await_count == 2
+    assert not api.calls
+
+    answer = _message(3, "what did you remember?", chat=_GROUP, topic=11)
+    answer["message"]["reply_to_message"] = {**reply["message"]["reply_to_message"], "from": _BOT}
+    await api.dispatch(answer)
+    assert provider.await_count == 3
+    assert [name for name, _ in api.calls] == ["sendMessage"]
+    assert api.messages[0]["message_thread_id"] == 11
+    assert "PONG" in api.messages[0]["text"]
+
+
+@pytest.mark.parametrize("api", [{"group_quiet": "no_indicators"}], indirect=True)
+async def test_quiet_group_only_swallows_exact_ack_before_footer(api, provider):
+    api.bot.config.scene.seen_reaction = True
+    api.bot.config.scene.technical_footer = True
+    results = ["  <<SILENT_ACK>>\n", "<<SILENT_ACK>> with extra text", "<<SILENT_ACK>>"]
+    provider.side_effect = [
+        fake_process(stdout=json.dumps({"type": "result", "result": value}).encode())
+        for value in results
+    ]
+    await api.dispatch(_message(1, "read", chat=_GROUP))
+    assert not api.calls
+    await api.dispatch(_message(2, "answer", chat=_GROUP))
+    assert [name for name, _ in api.calls] == ["sendMessage"]
+    assert "extra text" in api.messages[0]["text"]
+
+    api.bot.config.streaming.enabled = False
+    await api.dispatch(_message(3, "DM"))
+    assert api.messages[-1]["chat"]["id"] == 42
+    assert "SILENT_ACK" in api.messages[-1]["text"]
+    assert api.requests("setMessageReaction")
+
+
+@pytest.mark.parametrize(
+    ("api", "visible"),
+    [
+        ({}, True),
+        ({"group_media_error_notify": False}, False),
+        ({"group_quiet": "reply_only"}, False),
+    ],
+    indirect=["api"],
+)
+async def test_group_media_failures_are_configurable_but_still_visible_in_dms(
+    api, provider, visible
+):
+    for number, chat in enumerate((_GROUP, 42), 1):
+        update = _message(number, "", chat=chat)
+        update["message"]["document"] = {
+            "file_id": "large",
+            "file_unique_id": "local",
+            "file_name": "video.mp4",
+        }
+        await api.dispatch(update)
+    assert len(api.requests("getFile")) == 2
+    chats = [m["chat"]["id"] for m in api.messages]
+    assert chats == ([_GROUP, 42] if visible else [42])
+    assert "download" in api.messages[-1]["text"]
     provider.assert_not_awaited()
