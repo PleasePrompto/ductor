@@ -37,7 +37,7 @@ def _make_cli_service(
     result: str = "done", session_id: str = "sess-1", num_turns: int = 3
 ) -> MagicMock:
     cli = MagicMock()
-    response = MagicMock()
+    response = MagicMock(returncode=None, stderr="", partial_output="")
     response.result = result
     response.session_id = session_id
     response.is_error = False
@@ -1320,6 +1320,7 @@ async def test_cancel_waiting_after_restart(registry: TaskRegistry, tmp_path: Pa
     assert saved.completed_at > 0
     assert not saved.last_question
     assert saved.session_id == "sess"
+    assert saved.diagnostics.cancelled
 
 
 async def test_cancel_all_includes_waiting_in_this_chat(
@@ -1334,3 +1335,72 @@ async def test_cancel_all_includes_waiting_in_this_chat(
     assert await hub.cancel_all(42) == 2
     assert await hub.cancel_all(42) == 0
     assert entry.status == "waiting"
+
+
+async def test_failed_task_preserves_bounded_redacted_progress(
+    registry: TaskRegistry, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from ductor_bot.bus.adapters import from_task_result
+    from ductor_bot.cli.codex_provider import CodexCLI
+    from ductor_bot.cli.service import _cli_response_to_agent_response
+
+    raw = (
+        b'{"type":"item.completed","item":{"type":"agent_message","text":"step one complete"}}\n'
+        b'{"type":"turn.failed","error":{"message":"Quota exceeded api_key=plainsecret"}}'
+    )
+    response = CodexCLI._parse_output(raw, b"Authorization: Bearer plainsecret", 1)
+    cli = _make_cli_service()
+    cli.execute.return_value = _cli_response_to_agent_response(response)
+    hub = TaskHub(registry, DuctorPaths(tmp_path), cli_service=cli, config=_make_config())
+    handler = AsyncMock()
+    hub.set_result_handler("main", handler)
+    task_id = hub.submit(_submit())
+    registry.taskmemory_path(task_id).write_text(
+        "step two pending\nGITHUB_TOKEN=plainsecret\n" + "A" * 8000, encoding="utf-8"
+    )
+    await hub._in_flight[task_id].asyncio_task
+
+    saved = TaskRegistry(tmp_path / "tasks.json", tmp_path / "tasks").get(task_id)
+    assert saved is not None
+    assert saved.status == "failed"
+    assert "Quota exceeded" in saved.error
+    assert saved.diagnostics.stage == "provider"
+    assert saved.diagnostics.returncode == 1
+    assert "[redacted]" in saved.diagnostics.stderr
+    assert "plainsecret" not in repr(saved.to_dict())
+    assert "plainsecret" not in caplog.text
+    result = handler.await_args.args[0]
+    envelope = from_task_result(result)
+    assert "step one complete" in envelope.prompt
+    assert "step two pending" in envelope.prompt
+    assert "plainsecret" not in envelope.prompt
+    assert "A" * 4001 not in envelope.prompt
+    assert not envelope.result_text  # failed injection must not forward raw partial work
+    cli.execute.assert_awaited_once()
+
+
+@pytest.mark.parametrize("timed_out", [True, False])
+async def test_failure_diagnostics_on_timeout_or_missing_cli(
+    registry: TaskRegistry, tmp_path: Path, timed_out: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    from ductor_bot.cli.types import AgentResponse
+
+    cli = _make_cli_service()
+    if timed_out:
+        cli.execute.return_value = AgentResponse(result="", timed_out=True, is_error=True)
+    else:
+        cli.execute.side_effect = FileNotFoundError("missing /private/path/token=plainsecret")
+    hub = TaskHub(registry, DuctorPaths(tmp_path), cli_service=cli, config=_make_config())
+    handler = AsyncMock()
+    hub.set_result_handler("main", handler)
+    task_id = hub.submit(_submit())
+    registry.taskmemory_path(task_id).write_text("started analysis", encoding="utf-8")
+    await hub._in_flight[task_id].asyncio_task
+    entry = registry.get(task_id)
+    assert entry.status == "failed"
+    assert entry.diagnostics.timed_out is timed_out
+    assert entry.diagnostics.stage == ("timeout" if timed_out else "execution")
+    assert ("Timeout" if timed_out else "CLI unavailable") in entry.error
+    assert "started analysis" in handler.await_args.args[0].result_text
+    assert "plainsecret" not in caplog.text
+    assert "plainsecret" not in entry.error

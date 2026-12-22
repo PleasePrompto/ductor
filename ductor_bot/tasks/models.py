@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+logger = logging.getLogger(__name__)
 
 # #79: allowed priority levels for background tasks. The scheduler gives
 # ``interactive`` a concurrency-cap bypass so user-facing follow-ups stay
@@ -39,6 +44,17 @@ class TaskSubmit:
     priority: str = _DEFAULT_PRIORITY
 
 
+class TaskDiagnostics(BaseModel):
+    """Bounded diagnostic metadata for unsuccessful runs."""
+
+    model_config = ConfigDict(frozen=True, strict=True)
+    stage: Literal["setup", "execution", "provider", "timeout", "cancelled", "delivery"]
+    returncode: int | None = None
+    stderr: str = Field(default="", max_length=500)
+    timed_out: bool = False
+    cancelled: bool = False
+
+
 @dataclass(slots=True)
 class TaskEntry:
     """Persisted task metadata."""
@@ -66,6 +82,7 @@ class TaskEntry:
     tasks_dir: str = ""  # Agent's tasks directory (for per-agent folder resolution)
     thread_id: int | None = None  # Forum topic ID (for routing results back to topic)
     priority: str = _DEFAULT_PRIORITY  # #79: interactive | background | batch
+    diagnostics: TaskDiagnostics | None = None
 
     def to_dict(self) -> dict[str, object]:
         d: dict[str, object] = {
@@ -96,14 +113,24 @@ class TaskEntry:
             "tasks_dir": self.tasks_dir,
             "priority": self.priority,
         }
+        if self.diagnostics is not None:
+            d["diagnostics"] = self.diagnostics.model_dump()
         if self.thread_id is not None:
             d["thread_id"] = self.thread_id
         return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> TaskEntry:
+        diagnostics = None
+        if d.get("diagnostics") is not None:
+            try:
+                diagnostics = TaskDiagnostics.model_validate(d["diagnostics"])
+            except ValidationError:
+                # A malformed optional detail must not orphan the task folder.
+                logger.warning("Ignoring invalid diagnostics in task registry")
         return cls(
             task_id=d["task_id"],
+            diagnostics=diagnostics,
             chat_id=d["chat_id"],
             parent_agent=d.get("parent_agent", "main"),
             name=d.get("name", ""),

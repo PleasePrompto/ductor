@@ -1,6 +1,8 @@
-"""Redact environment assignments before command logging."""
+"""Redact environment assignments and sensitive diagnostic text."""
 
 from __future__ import annotations
+
+import re
 
 _VISIBLE_ENV_KEYS = {
     "DUCTOR_HOME",
@@ -52,3 +54,33 @@ def redact_cmd_for_log(cmd: list[str]) -> list[str]:
         else:
             redacted.append(_redact_assignment(arg))
     return redacted
+
+
+# Drop the rest of a credential-bearing line. Values can be quoted, contain
+# spaces or span a JSON field. Never truncate a value before matching it.
+_SECRET_LINE = re.compile(
+    r"""(?ix)\b(?:[\w-]{0,64}[_-])?(?:api[_-]?key|(?:access|refresh)[_-]?token|"""
+    r"""auth(?:orization)?|password|passwd|secret|credential|private[_-]?key|token|cookie)"""
+    r"""\b["']?\s*(?:[:=]|[ \t]+)[^\r\n]*"""
+)
+_CREDENTIAL = re.compile(
+    r"(?i)\b(?:bearer\s+|sk-|gh[pousr]_|github_pat_|xox[baprs]-|\d{6,}:)[\w.~+/=-]+"
+)
+_PRIVATE_KEY = re.compile(
+    r"-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|\Z)"
+)
+_LOCATION = re.compile(r"""(?i)(?:\b\w+://|(?<!\w)(?:[a-z]:[\\/]|/|~/))[^\s"']+""")
+
+
+def redact_error_text(value: str, *, max_length: int = 500) -> str:
+    """Bound diagnostic excerpts and remove common credentials, URLs and paths."""
+    if max_length <= 0:
+        return ""
+    # Bound regex work on arbitrary CLI output and retain enough lookahead
+    # to identify a credential near the output limit.
+    text = value[: max_length + 512].strip()
+    text = _PRIVATE_KEY.sub("[redacted]", text)
+    text = _SECRET_LINE.sub("[redacted]", text)
+    text = _CREDENTIAL.sub("[redacted]", text)
+    text = _LOCATION.sub("[redacted]", text)
+    return "".join(char for char in text if char.isprintable() or char == "\n")[:max_length]

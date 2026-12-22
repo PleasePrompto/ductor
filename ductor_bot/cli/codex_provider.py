@@ -9,6 +9,7 @@ from pathlib import Path
 from shutil import which
 from typing import TYPE_CHECKING
 
+from ductor_bot.cli._log_redact import redact_error_text
 from ductor_bot.cli.base import (
     BaseCLI,
     CLIConfig,
@@ -262,7 +263,7 @@ class CodexCLI(BaseCLI):
         """Parse Codex subprocess output into a CLIResponse."""
         stderr_text = stderr.decode(errors="replace")[:2000] if stderr else ""
         if stderr_text:
-            logger.warning("Codex stderr (exit=%s): %s", returncode, stderr_text[:500])
+            logger.warning("Codex stderr (exit=%s): %s", returncode, redact_error_text(stderr_text))
 
         raw = stdout.decode(errors="replace").strip()
         if not raw:
@@ -280,7 +281,7 @@ class CodexCLI(BaseCLI):
         cleaned_stderr = _strip_codex_stdin_notices(stderr_text)
         parsed_error = _extract_codex_error_detail(raw)
         if result_text:
-            result = result_text
+            result = parsed_error if is_error and parsed_error else result_text
         elif is_error:
             stdout_fallback = "" if _is_codex_protocol_only(raw) else cleaned_stdout
             result = parsed_error or cleaned_stderr or stdout_fallback or _CODEX_NO_FINAL_RESPONSE
@@ -294,11 +295,16 @@ class CodexCLI(BaseCLI):
             is_error=is_error or not result_text,
             returncode=returncode,
             stderr=stderr_text,
+            partial_output=result_text if is_error else "",
             usage=usage or {},
         )
 
         if response.is_error:
-            logger.error("Codex error exit=%s: %s", returncode, response.result[:300])
+            logger.error(
+                "Codex error exit=%s: %s",
+                returncode,
+                redact_error_text(response.result, max_length=300),
+            )
         else:
             logger.info(
                 "Codex done session=%s tokens=%d",
@@ -337,7 +343,7 @@ def _codex_final_result(
         logger.error(
             "Codex stream exited with code %d: %s",
             result.process.returncode,
-            error_detail[:300],
+            redact_error_text(error_detail, max_length=300),
         )
         return ResultEvent(
             type="result",

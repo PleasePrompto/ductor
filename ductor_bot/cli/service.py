@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from ductor_bot.cli._log_redact import redact_error_text
 from ductor_bot.cli.base import CLIConfig
 from ductor_bot.cli.factory import create_cli
 from ductor_bot.cli.stream_events import (
@@ -350,6 +351,8 @@ class CLIService:
             timed_out=resp.timed_out,
             duration_ms=resp.duration_ms,
             stream_fallback=True,
+            stderr=resp.stderr,
+            partial_output=resp.partial_output,
         )
 
     def resolve_provider(self, request: AgentRequest) -> tuple[str, str]:
@@ -444,4 +447,6 @@ def _cli_response_to_agent_response(
         timed_out=resp.timed_out,
         duration_ms=resp.duration_ms,
         stream_fallback=stream_fallback,
+        stderr=redact_error_text(resp.stderr) if resp.is_error else "",
+        partial_output=resp.partial_output,
     )
