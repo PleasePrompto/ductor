@@ -82,7 +82,20 @@ def merge_sub_agent_config(
     model/provider/reasoning_effort in a sub-agent chat, so no extra config
     layer is needed.
     """
-    base = main.model_dump()
+    # AgentConfig normalizes a nonempty transports list before selecting the
+    # primary transport. Start with no inherited accounts or transport choices.
+    base = main.model_dump(
+        exclude={
+            "transport",
+            "transports",
+            "telegram_token",
+            "allowed_user_ids",
+            "allowed_group_ids",
+            "allowed_channel_ids",
+            "matrix",
+            "slack",
+        }
+    )
 
     # agents.json explicit overrides (non-None fields win)
     overrides = sub.model_dump(exclude_none=True, exclude={"name"})
@@ -111,12 +124,6 @@ def merge_sub_agent_config(
             msg = "Sub-agent users must be operators when host management is enabled"
             raise ValueError(msg)
         base["telegram_operator_ids"] = sub_users
-    base["transport"] = sub.transport
-    base["telegram_token"] = sub.telegram_token
-    base["allowed_user_ids"] = sub.allowed_user_ids or []
-    base["allowed_group_ids"] = sub.allowed_group_ids or []
-    if sub.matrix is not None:
-        base["matrix"] = sub.matrix.model_dump()
 
     # Sub-agents don't need the user-facing API server (they use InterAgentBus).
     # Disable it unless the sub-agent explicitly provides an api config.
