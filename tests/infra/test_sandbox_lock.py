@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import base64
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -28,7 +28,8 @@ def test_sandbox_locks_every_registry_tarball() -> None:
         assert package["resolved"] == f"https://registry.npmjs.org/{name}/-/{filename}"
         algorithm, digest = package["integrity"].split("-", 1)
         assert algorithm == "sha512"
-        assert len(base64.b64decode(digest, validate=True)) == 64
+        # Canonical 512-bit SRI digest. The final sextet has four zero padding bits.
+        assert re.fullmatch(r"[A-Za-z0-9+/]{85}[AQgw]==", digest)
 
 
 @pytest.mark.parametrize("arch", ["x64", "arm64"])
