@@ -199,7 +199,7 @@ class TestExecuteOneShotStdin:
             await execute_one_shot(
                 OneShotCommand(
                     cmd=["/usr/bin/claude", "-p", "--", "hello"],
-                    env_overrides={"DUCTOR_HOME": "/tmp/agent-home"},
+                    env_overrides={"DUCTOR_HOME": "/tmp/agent-home", "DUCTOR_TASK_ID": "stale"},
                 ),
                 cwd=Path("/tmp"),
                 provider="claude",
@@ -209,6 +209,7 @@ class TestExecuteOneShotStdin:
 
         env = mock_exec.call_args[1]["env"]
         assert env["DUCTOR_HOME"] == "/tmp/agent-home"
+        assert "DUCTOR_TASK_ID" not in env
         assert "PATH" in env
 
 

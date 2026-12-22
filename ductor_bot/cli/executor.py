@@ -24,7 +24,7 @@ from ductor_bot.cli.base import (
 from ductor_bot.cli.stream_events import ResultEvent, StreamEvent
 from ductor_bot.cli.timeout_controller import TimeoutController
 from ductor_bot.cli.types import CLIResponse, task_id_from_label
-from ductor_bot.infra.env_secrets import load_env_secrets
+from ductor_bot.infra.env_secrets import clear_inherited_routing, load_env_secrets
 from ductor_bot.infra.platform import CREATION_FLAGS as _CREATION_FLAGS
 from ductor_bot.infra.process_tree import force_kill_process_tree
 
@@ -39,6 +39,7 @@ def build_subprocess_env(
     for key, value in load_env_secrets(config.ductor_home / ".env").items():
         env.setdefault(key, value)
 
+    clear_inherited_routing(env)
     env["DUCTOR_AGENT_NAME"] = config.agent_name
     env["DUCTOR_AGENT_ROLE"] = "main" if config.agent_name == "main" else "sub"
     env["DUCTOR_INTERAGENT_PORT"] = str(config.interagent_port)

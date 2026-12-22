@@ -113,6 +113,12 @@ def clear_cache() -> None:
     _cache_mtime = 0.0
 
 
+def clear_inherited_routing(env: dict[str, str]) -> None:
+    """Only the current invocation can assign a conversation or parent task."""
+    for key in ("DUCTOR_CHAT_ID", "DUCTOR_TOPIC_ID", "DUCTOR_TASK_ID", "DUCTOR_PARENT_PROMPT"):
+        env.pop(key, None)
+
+
 @contextmanager
 def docker_env_file(
     env_file: Path, overrides: Mapping[str, str] | None = None
@@ -121,6 +127,7 @@ def docker_env_file(
     values = {k: v for k, v in load_env_secrets(env_file).items() if k not in os.environ}
     if overrides:
         values.update(overrides)
+    clear_inherited_routing(values)
     if not values:
         yield []
         return

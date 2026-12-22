@@ -11,7 +11,7 @@ import pytest
 from ductor_bot.cli.base import CLIConfig, docker_wrap
 from ductor_bot.cli.codex_provider import CodexCLI
 from ductor_bot.cli.executor import build_subprocess_env
-from ductor_bot.infra.env_secrets import clear_cache
+from ductor_bot.infra.env_secrets import clear_cache, docker_env_file
 
 
 def test_subprocess_env_merges_secrets(tmp_path: Path) -> None:
@@ -42,6 +42,23 @@ def test_subprocess_env_does_not_override_existing(tmp_path: Path) -> None:
 
     assert env is not None
     assert env["PATH"] != "/evil"
+
+
+def test_nested_agent_drops_stale_routing(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("DUCTOR_TOPIC_ID=27\nDUCTOR_TASK_ID=stale\n")
+    parent = {"DUCTOR_CHAT_ID": "56", "DUCTOR_PARENT_PROMPT": "old request"}
+    config = CLIConfig(working_dir=str(tmp_path), process_label="ns:build")
+    child = build_subprocess_env(config, base_env=parent)
+    assert not parent.keys() & child.keys()
+    assert "DUCTOR_TOPIC_ID" not in child
+    assert "DUCTOR_TASK_ID" not in child
+    with docker_env_file(tmp_path / ".env") as flags:
+        assert not flags
+    config.chat_id = 123
+    config.process_label = "task:current"
+    fresh = build_subprocess_env(config, base_env=parent)
+    assert fresh["DUCTOR_CHAT_ID"] == "123"
+    assert fresh["DUCTOR_TASK_ID"] == "current"
 
 
 def test_subprocess_env_works_without_env_file(tmp_path: Path) -> None:
