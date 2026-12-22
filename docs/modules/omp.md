@@ -55,3 +55,5 @@ The offline checks run with
 `pytest tests/cli/test_omp_provider.py tests/integration/test_telegram_e2e.py`.
 They use a temporary CLI stand-in and the loopback Bot API. A live provider
 account is unnecessary.
+
+[Bot guides](README.md) · [Provider CLIs](cli.md) · [Telegram](bot.md)

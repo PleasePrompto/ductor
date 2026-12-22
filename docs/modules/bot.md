@@ -54,6 +54,8 @@ Explicit operators also get the [skill browser](skill_system.md) and, when
 configured, [Claude profiles](operators.md#switch-claude-code-accounts).
 In eligible forum topics, use `/repo` or `/folder` to
 [choose a working directory](operators.md#choose-a-project-in-a-forum-topic).
+Use [`/persona`](personas.md) to choose a configured Claude role for the
+conversation. Operators sharing the topic also share that choice.
 [Operator controls](operators.md) add account switching, restricted project
 files and isolated guest topics. Keep a normal group separate from a guest
 group. The host agent can run tools on the machine.
