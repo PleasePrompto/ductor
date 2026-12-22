@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import NoReturn
+from typing import Literal, NoReturn
 
 from rich.console import Console
 from rich.panel import Panel
@@ -34,30 +34,22 @@ def _re_exec_bot() -> NoReturn:
     sys.exit(0)
 
 
-def _stop_service_if_running() -> None:
-    """Stop the system service if installed and running."""
-    import contextlib
+def _stop_service_if_running() -> bool:
+    """Stop the managed service, if active, so an upgrade can restore it."""
+    from ductor_bot.infra.service import is_service_installed, is_service_running, stop_service
 
-    with contextlib.suppress(Exception):
-        from ductor_bot.infra.service import is_service_installed, is_service_running, stop_service
+    if is_service_installed() and is_service_running():
+        stop_service(_console)
+        return True
+    return False
 
-        if is_service_installed() and is_service_running():
-            stop_service(_console)
 
-
-def stop_bot() -> None:
-    """Stop all running ductor instances and Docker container.
-
-    1. Stop the system service (prevents Task Scheduler/systemd/launchd respawn)
-    2. Kill the PID-file instance
-    3. Kill any remaining ductor processes system-wide
-    4. Wait for file locks to release (Windows only)
-    5. Stop Docker container if enabled
-    """
+def stop_bot() -> Literal["service", "process", "stopped"]:
+    """Stop this installation and its Docker container, leaving other bots alone."""
     from ductor_bot.infra.pidlock import _is_process_alive, _kill_and_wait
 
     # 1. Stop service to prevent respawn
-    _stop_service_if_running()
+    was_service = _stop_service_if_running() is True
 
     # 2. Kill PID-file instance
     paths = resolve_paths()
@@ -69,7 +61,7 @@ def stop_bot() -> None:
             pid = int(pid_file.read_text(encoding="utf-8").strip())
         except (ValueError, OSError):
             pid = None
-        if pid is not None and _is_process_alive(pid):
+        if pid is not None and pid > 1 and pid != os.getpid() and _is_process_alive(pid):
             _console.print(t_rich("lifecycle.stopping_bot", pid=pid))
             _kill_and_wait(pid)
             pid_file.unlink(missing_ok=True)
@@ -78,22 +70,14 @@ def stop_bot() -> None:
         else:
             pid_file.unlink(missing_ok=True)
 
-    # 3. Kill all remaining ductor processes system-wide
-    from ductor_bot.infra.process_tree import kill_all_ductor_processes
-
-    extra = kill_all_ductor_processes()
-    if extra:
-        _console.print(t_rich("lifecycle.killed_extra", count=extra))
-        stopped = True
-
-    if not stopped:
+    if not stopped and not was_service:
         _console.print(t_rich("lifecycle.no_instance"))
 
-    # 4. Brief wait for file locks to release on Windows
+    # 3. Brief wait for file locks to release on Windows
     if is_windows() and stopped:
         time.sleep(1.0)
 
-    # 5. Stop Docker container if enabled in config
+    # 4. Stop Docker container if enabled in config
     config_path = paths.config_path
     if config_path.exists():
         try:
@@ -103,7 +87,11 @@ def stop_bot() -> None:
                 container = str(docker.get("container_name", "ductor-sandbox"))
                 _stop_docker_container(container)
         except (json.JSONDecodeError, OSError):
-            pass
+            _console.print("[yellow]Cannot read Docker settings.[/yellow]")
+
+    if was_service:
+        return "service"
+    return "process" if stopped else "stopped"
 
 
 def start_bot(verbose: bool = False) -> None:
@@ -249,23 +237,26 @@ def upgrade() -> None:
 
     current = get_current_version()
 
-    # 1. Graceful stop
-    stop_bot()
+    # Remember how this bot was started, including when there is no newer wheel.
+    previous = stop_bot()
 
     # 2. Upgrade + verification pipeline
     _console.print(t_rich("lifecycle.upgrade.upgrading"))
-    changed, actual, output = asyncio.run(
-        perform_upgrade_pipeline(current_version=current),
-    )
+    try:
+        changed, actual, output = asyncio.run(perform_upgrade_pipeline(current_version=current))
+    finally:
+        if previous == "service":
+            from ductor_bot.infra.service import start_service
+
+            start_service(_console)
     if output:
-        _console.print(f"[dim]{output}[/dim]")
+        _console.print(output, markup=False, style="dim")
 
-    if not changed:
+    if changed:
+        _console.print(t_rich("lifecycle.upgrade.complete", old=current, new=actual))
+    else:
         _console.print(t_rich("lifecycle.upgrade.unchanged", version=actual))
-        return
 
-    _console.print(t_rich("lifecycle.upgrade.complete", old=current, new=actual))
-
-    # 3. Re-exec with new version
-    _console.print(t_rich("lifecycle.upgrade.restarting"))
-    _re_exec_bot()
+    if previous != "service" and (changed or (previous == "process" and actual == current)):
+        _console.print(t_rich("lifecycle.upgrade.restarting"))
+        _re_exec_bot()

@@ -60,6 +60,8 @@ async def handle_upgrade_callback(
     thread_id: int | None = None,
 ) -> None:
     """Handle ``upg:yes:<version>``, ``upg:no``, and ``upg:cl:<version>`` callbacks."""
+    if data != "upg:no" and not data.startswith(("upg:yes:", "upg:cl:")):
+        return
     if data.startswith("upg:cl:"):
         await handle_changelog_callback(bot, chat_id, message_id, data, thread_id=thread_id)
         return
@@ -99,7 +101,7 @@ async def handle_upgrade_callback(
             message_thread_id=thread_id,
         )
 
-        changed, installed_version, output = await perform_upgrade_pipeline(
+        changed, installed_version, _ = await perform_upgrade_pipeline(
             current_version=current_version,
             target_version=target_version,
         )
@@ -111,14 +113,12 @@ async def handle_upgrade_callback(
                 installed_version,
                 target_version,
             )
-            tail = output[-300:] if output else ""
-            details = f"\n\n{tail}" if tail else ""
             await bot.bot_instance.send_message(
                 chat_id,
                 t(
                     "upgrade_handler.verification_failed",
                     version=installed_version,
-                    details=details,
+                    details="",
                 ),
                 parse_mode=None,
                 message_thread_id=thread_id,

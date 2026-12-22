@@ -373,7 +373,7 @@ _COMMANDS: dict[str, str] = {
     "install": "install",
 }
 
-_Action = Callable[[], None]
+_Action = Callable[[], object]
 
 
 def main() -> None:

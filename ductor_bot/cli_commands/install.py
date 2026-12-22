@@ -10,14 +10,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from ductor_bot.i18n import t_rich
-from ductor_bot.infra.install import detect_install_mode
-
-# Available extras and their key package + description
-_EXTRAS: dict[str, tuple[str, str]] = {
-    "matrix": ("nio", "Matrix messenger support (matrix-nio)"),
-    "slack": ("slack_bolt", "Slack messenger support (slack-bolt)"),
-    "api": ("nacl", "WebSocket API with E2E encryption (PyNaCl)"),
-}
+from ductor_bot.infra.install import INTEGRATIONS, detect_install_mode
 
 
 def _is_installed(module_name: str) -> bool:
@@ -33,12 +26,12 @@ def _install_extra(name: str) -> None:
     """Install an optional extra dependency."""
     console = Console()
 
-    if name not in _EXTRAS:
+    if name not in INTEGRATIONS:
         console.print(f"[red]Unknown extra: {name}[/red]")
         print_install_help()
         return
 
-    module, description = _EXTRAS[name]
+    module, description = INTEGRATIONS[name]
 
     if _is_installed(module):
         console.print(t_rich("install.already", description=description))
@@ -73,7 +66,7 @@ def print_install_help() -> None:
     table.add_column(t_rich("install.col_description"))
     table.add_column(t_rich("install.col_status"))
 
-    for name, (module, desc) in _EXTRAS.items():
+    for name, (module, desc) in INTEGRATIONS.items():
         status = (
             t_rich("install.status_installed")
             if _is_installed(module)
@@ -86,7 +79,7 @@ def print_install_help() -> None:
 
 def cmd_install(args: list[str]) -> None:
     """Handle `ductor install <extra>`."""
-    if len(args) < 2 or args[1] not in _EXTRAS:
+    if len(args) < 2 or args[1] not in INTEGRATIONS:
         print_install_help()
         return
     _install_extra(args[1])
