@@ -1,158 +1,64 @@
-# Developer Quickstart
+# Work on the bot
 
-Fast onboarding path for contributors and junior devs.
+Use Python 3.11+ and uv. Python 3.13 matches the main quality checks.
+Use a dedicated checkout without provider logins or a production bot profile.
 
-## 1) Local setup
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+```sh
+git clone https://github.com/PleasePrompto/ductor.git
+cd ductor
+uv sync --locked --extra dev --python 3.13
+uv run --no-sync pytest -q tests/integration/test_telegram_e2e.py
 ```
 
-Optional for full runtime validation:
+The [Telegram suite](../tests/integration/test_telegram_e2e.py) runs the actual
+aiogram dispatcher against a local Bot API and controlled provider processes.
+It needs no Telegram credentials. See [local testing](local-testing.md)
+for a separate live smoke test.
 
-- install/auth at least one provider CLI (`claude`, `codex`, `gemini`, `agy`, `grok`, `opencode`)
-- set up a messaging transport:
-  - **Telegram**: bot token from @BotFather + user ID (`allowed_user_ids`)
-  - **Matrix**: account on any homeserver (homeserver URL, user ID, password, `allowed_users`)
-- for Telegram group support, also set `allowed_group_ids`
+## Before submitting
 
-## 2) Run the bot
-
-```bash
-ductor
+```sh
+uv run --no-sync ruff format --check .
+uv run --no-sync ruff check .
+uv run --no-sync mypy ductor_bot
+uv run --no-sync python -m ductor_bot.i18n.check
+uv run --no-sync pytest -q
+uv lock --check
+uv build --python 3.13
+bash .github/scripts/check-upgrade.sh "$(uv version --short)"
 ```
 
-First run starts onboarding and writes config to `~/.ductor/config/config.json`.
+The last command installs published 0.20.1 and 0.20.2 in independent
+temporary environments. It upgrades each with the locally built wheel,
+checks optional integrations and loads the same home twice. It needs
+package index access. Inspect [the upgrade assertions](../tests/upgrade_check.py)
+when changing configuration, workspace deployment or session storage.
 
-Primary runtime files/directories:
+## Submit a change
 
-- `~/.ductor/sessions.json`
-- `~/.ductor/named_sessions.json`
-- `~/.ductor/tasks.json`
-- `~/.ductor/chat_activity.json`
-- `~/.ductor/cron_jobs.json`
-- `~/.ductor/webhooks.json`
-- `~/.ductor/startup_state.json`
-- `~/.ductor/inflight_turns.json`
-- `~/.ductor/SHAREDMEMORY.md`
-- `~/.ductor/agents.json`
-- `~/.ductor/agents/`
-- `~/.ductor/workspace/`
-- `~/.ductor/logs/agent.log`
+1. Reproduce the problem with a small deterministic regression test.
+   Check the [architecture](architecture.md) and relevant [module guide](modules/README.md).
+2. Keep transport code, orchestration, provider commands and storage separate.
+   Update configuration examples, translations and user guidance alongside behavior.
+3. Explain any new dependency, source, permission or network destination.
+   Include the version, provenance, install behavior and alternatives considered.
+   The [review gate](../.github/scripts/review-dependencies.sh) checks sensitive
+   PR paths before installing dependencies. The repository owner must approve
+   that PR revision. Re-run checks after approval. An additional commit requires
+   a fresh review when the PR still changes those paths.
+4. Never include chat transcripts, credentials, personal home paths or live profiles.
+   See the [security guide](../SECURITY.md) for private reporting.
 
-## 3) Quality gates
+## Release checks
 
-```bash
-pytest
-ruff format .
-ruff check .
-mypy ductor_bot
-```
+[Bot checks](../.github/workflows/security-audit.yml) runs the dependency audit,
+source scan, translations, types, Linux regression tests for Python 3.11–3.15,
+Telegram simulations and desktop smoke tests on Windows and macOS. The
+distribution job builds the source archive and wheel and exercises upgrades.
 
-Expected: zero warnings, zero errors.
+A version tag must match the package and point to the current main commit.
+The [publishing workflow](../.github/workflows/publish.yml) repeats the checks,
+publishes the tested distributions to TestPyPI and then sends those same files
+to PyPI. Verify the hashes in both indexes before announcing the release.
 
-## 4) Core mental model
-
-```text
-Telegram / Matrix / API input
-  -> ingress layer (TelegramBot / MatrixBot / ApiServer)
-  -> orchestrator flow
-  -> provider CLI subprocess
-  -> response delivery (transport-specific)
-
-background/async results
-  -> Envelope adapters
-  -> MessageBus
-  -> optional session injection
-  -> transport delivery (Telegram or Matrix)
-```
-
-## 5) Read order in code
-
-Entry + command layer:
-
-- `ductor_bot/__main__.py`
-- `ductor_bot/cli_commands/`
-
-Runtime hot path:
-
-- `ductor_bot/multiagent/supervisor.py`
-- `ductor_bot/messenger/telegram/app.py`
-- `ductor_bot/messenger/telegram/startup.py`
-- `ductor_bot/orchestrator/core.py`
-- `ductor_bot/orchestrator/lifecycle.py`
-- `ductor_bot/orchestrator/flows.py`
-
-Delivery/task/session core:
-
-- `ductor_bot/bus/`
-- `ductor_bot/session/manager.py`
-- `ductor_bot/tasks/hub.py`
-- `ductor_bot/tasks/registry.py`
-
-Provider/API/workspace core:
-
-- `ductor_bot/cli/service.py` + provider wrappers
-- `ductor_bot/api/server.py`
-- `ductor_bot/workspace/init.py`
-- `ductor_bot/workspace/rules_selector.py`
-- `ductor_bot/workspace/skill_sync.py`
-
-## 6) Common debug paths
-
-If command behavior is wrong:
-
-1. `ductor_bot/__main__.py`
-2. `ductor_bot/cli_commands/*`
-
-If Telegram routing is wrong:
-
-1. `ductor_bot/messenger/telegram/middleware.py`
-2. `ductor_bot/messenger/telegram/app.py`
-3. `ductor_bot/orchestrator/commands.py`
-4. `ductor_bot/orchestrator/flows.py`
-
-If Matrix routing is wrong:
-
-1. `ductor_bot/messenger/matrix/bot.py`
-2. `ductor_bot/messenger/matrix/transport.py`
-3. `ductor_bot/orchestrator/flows.py`
-
-If background results look wrong:
-
-1. `ductor_bot/bus/adapters.py`
-2. `ductor_bot/bus/bus.py`
-3. `ductor_bot/messenger/telegram/transport.py` (or `ductor_bot/messenger/matrix/transport.py`)
-
-If tasks are wrong:
-
-1. `ductor_bot/tasks/hub.py`
-2. `ductor_bot/tasks/registry.py`
-3. `ductor_bot/multiagent/internal_api.py`
-4. `ductor_bot/_home_defaults/workspace/tools/task_tools/*.py`
-
-If API is wrong:
-
-1. `ductor_bot/api/server.py`
-2. `ductor_bot/orchestrator/lifecycle.py` (API startup wiring)
-3. `ductor_bot/files/*` (allowed roots, MIME, prompt building)
-
-## 7) Behavior details to remember
-
-- `/stop` and `/stop_all` are pre-routing abort paths in middleware/bot.
-- `/new` resets the configured default-provider bucket for the active `SessionKey`.
-- `/reset` resets the currently active provider bucket for the active `SessionKey`.
-- session identity is transport-aware: `SessionKey(transport, chat_id, topic_id)`.
-- `/model` inside a topic updates only that topic session (not global config).
-- task tools now support permanent single-task removal via `delete_task.py` (`/tasks/delete`).
-- `create_task.py --priority interactive|background|batch` controls whether a task bypasses the per-chat concurrency cap.
-- `ask_agent_async.py` supports `--reply-to AGENT` and `--silent` for automated multi-agent pipelines.
-- task routing is topic-aware via `thread_id` and `DUCTOR_TOPIC_ID`.
-- API auth accepts optional `channel_id` for per-channel session isolation.
-- startup recovery uses `inflight_turns.json` + recovered named sessions.
-- auth allowlists (`allowed_user_ids`, `allowed_group_ids`) are hot-reloadable.
-- `ductor agents add` is a Telegram-focused scaffold; Matrix sub-agents are supported through `agents.json` or the bundled agent tool scripts.
-
-Continue with `docs/system_overview.md` and `docs/architecture.md` for complete runtime detail.
+[Documentation home](README.md)

@@ -1,5 +1,5 @@
 {
-    "_comment": "Full example config showing all features. Copy to ~/.ductor/config/config.json and adjust.",
+    "_comment": "Example settings. Use ductor onboarding first. Review access controls before editing ~/.ductor/config/config.json.",
     "log_level": "INFO",
     "provider": "claude",
     "model": "sonnet",

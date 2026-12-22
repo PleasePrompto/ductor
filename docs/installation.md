@@ -1,342 +1,139 @@
-# Installation Guide
+# Install or upgrade ductor
+
+For an existing installation, go to [Upgrade and uninstall](#upgrade-and-uninstall).
+For a new bot, start in a private Telegram chat. Use a dedicated machine
+account with access only to the projects and credentials it needs.
 
 ## Requirements
 
-1. Python 3.11+
-2. `pipx` (recommended) or `pip`
-3. At least one authenticated provider CLI:
-   - Claude Code CLI: `npm install -g @anthropic-ai/claude-code && claude auth`
-   - Codex CLI: `npm install -g @openai/codex && codex auth`
-   - Gemini CLI: `npm install -g @google/gemini-cli` and authenticate in `gemini`.
-     Note: since 2026-06-18 Gemini CLI no longer serves requests for individual
-     Google accounts (free/Pro/Ultra) — it requires an API key or a Gemini Code
-     Assist license. For the free individual tier, use Antigravity (`agy`) instead.
-   - Grok CLI: `npm install -g @xai-official/grok` and authenticate in `grok`.
-4. One of these messaging transports:
-    - **Telegram**: Bot token from [@BotFather](https://t.me/BotFather) + user ID from [@userinfobot](https://t.me/userinfobot)
-    - **Matrix**: install Matrix support first (`ductor install matrix` or `pip install \"ductor[matrix]\"`), then provide homeserver URL, user ID, and password/access token
-    - **Slack**: install Slack support first (`pip install "ductor[slack]"`), then create a Slack app with Socket Mode, the bot/app scopes below, and provide bot/app tokens plus Slack member/channel IDs for the allowlist
-5. Docker optional (recommended for sandboxing)
+- Python 3.11 or newer and [pipx](https://pipx.pypa.io/stable/installation/) or [uv](https://docs.astral.sh/uv/).
+- One supported [coding CLI](modules/cli.md) that can answer a prompt locally.
+  Sign in as the account that will run ductor. For example, use `claude auth login`,
+  `codex login` or `agy login` for the provider you installed.
+- A Telegram bot token from [@BotFather](https://t.me/BotFather) and your
+  numeric Telegram user ID. Keep the token out of chat messages, shell history,
+  screenshots and issue reports. Use BotFather to revoke a leaked token.
 
 ## Install
 
-### pipx (recommended)
+Choose one method. A separate environment avoids conflicts with other Python software.
 
-```bash
-pipx install ductor
-```
-
-### pip
-
-```bash
-pip install ductor
-```
-
-### from source
-
-```bash
-git clone https://github.com/PleasePrompto/ductor.git
-cd ductor
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-```
+| Method | Command |
+| --- | --- |
+| pipx | `pipx install ductor` |
+| uv | `uv tool install ductor` |
+| pip in an activated virtual environment | `python -m pip install ductor` |
+| Local source checkout | [Developer setup](developer_quickstart.md) |
 
 ## First run
 
-```bash
-ductor
-```
+1. Send `/newbot` to BotFather. Give your bot a name and a username.
+2. Run `ductor` in a terminal. Select Telegram, enter the token locally
+   and allow your numeric user ID. Leave groups disabled until you have
+   checked the [access rules](../SECURITY.md).
+3. Choose a provider and your time zone. Leave optional features off
+   for the first test. The wizard creates `~/.ductor/config/config.json`
+   and a [workspace](modules/workspace.md).
+4. If you installed a service, check `ductor service status`. Otherwise
+   keep the terminal open. Only one instance can poll a Telegram token.
+5. Open the bot in Telegram. Send `/start`, then `/status`, then an
+   [ordinary question](system_overview.md). Test the provider before
+   enabling unattended work.
 
-On first run, onboarding does:
-
-- checks Claude/Codex/Gemini/Antigravity auth status,
-- asks which transport to use (Telegram, Matrix, or Slack),
-- collects transport credentials,
-- asks timezone,
-- offers Docker sandboxing (with optional AI/ML package selection),
-- offers service install,
-- writes config and seeds `~/.ductor/`.
-
-Multiple transports can run in parallel (e.g. Telegram + Slack
-simultaneously). After initial setup, configure the `transports` array
-in `config.json`. See [config.md](config.md) for details.
-
-If service install succeeds, onboarding returns without starting foreground bot.
-
-## Slack setup
-
-ductor's Slack transport uses **Slack Bolt + Socket Mode** — no public webhook URL is needed.
-
-```bash
-pip install "ductor[slack]"   # or: ductor install slack
-```
-
-You need a Slack app with Socket Mode, the required bot scopes and event subscriptions, plus a bot token (`xoxb-...`) and app-level token (`xapp-...`) for `slack.bot_token` / `slack.app_token`.
-
-Full step-by-step guide (app creation, scopes, events, config, troubleshooting): [`docs/slack-setup.md`](slack-setup.md)
+Run `ductor onboarding` to repeat setup. Review [configuration](config.md)
+before changing transport credentials or access lists.
 
 ## Platform notes
 
-### Linux
-
-```bash
-sudo apt update && sudo apt install python3 python3-pip python3-venv nodejs npm
-pip install pipx
-pipx ensurepath
-pipx install ductor
-ductor
-```
-
-Optional Docker:
-
-```bash
-sudo apt install docker.io
-sudo usermod -aG docker $USER
-```
-
-### macOS
-
-```bash
-brew install python@3.11 node pipx
-pipx ensurepath
-pipx install ductor
-ductor
-```
-
-### Windows (native)
-
-```powershell
-winget install Python.Python.3.11
-winget install OpenJS.NodeJS
-pip install pipx
-pipx ensurepath
-pipx install ductor
-ductor
-```
-
-Native Windows is fully supported, including service management via Task Scheduler.
-
-### Windows (WSL)
-
-WSL works too. Install like Linux inside WSL.
-
-```bash
-sudo apt update && sudo apt install python3 python3-pip python3-venv nodejs npm
-pip install pipx
-pipx ensurepath
-pipx install ductor
-ductor
-```
-
-## Docker sandboxing
-
-Enable in config:
-
-```json
-{
-  "docker": {
-    "enabled": true
-  }
-}
-```
-
-Notes:
-
-- Docker image is built on first use when missing.
-- Container is reused between calls.
-- On Linux, ductor maps UID/GID to avoid root-owned files.
-- If Docker setup fails, startup stops. A failed container recovery blocks interactive execution. Check the container logs before retrying. Host services and automation scripts still require a trusted account.
-
-Grok sandbox behavior:
-
-- Enable `docker.mount_grok_home` to share credentials with the sandbox. This mounts the default `~/.grok` directory only when it exists before the container starts.
-- If `~/.grok` does not exist, create an empty directory before logging in inside the container; otherwise the login is lost when the container is recreated.
-- Custom `GROK_HOME` locations are unsupported, as with the other providers.
-- Running `grok update` inside the container is unsupported. The image owns the CLI version; run `ductor docker rebuild` to update it.
-
-Docker CLI shortcuts:
-
-```bash
-ductor docker enable
-ductor docker disable
-ductor docker rebuild
-ductor docker mount /path/to/project
-ductor docker unmount /path/to/project
-ductor docker mounts
-ductor docker extras
-ductor docker extras-add <id>
-ductor docker extras-remove <id>
-```
-
-- `enable` / `disable` toggles `docker.enabled` in `config.json` (restart bot afterwards).
-- `rebuild` stops the bot, removes container + image, and forces fresh build on next start.
-- `mount` / `unmount` manage `docker.mounts` entries.
-- mounts are available in-container under `/mnt/<name>` (basename-based mapping with collision suffixes).
-- run `ductor docker mounts` to inspect effective mapping and broken paths.
-- `extras` lists all optional packages with their selection status.
-- `extras-add` / `extras-remove` manage optional AI/ML packages (Whisper, PyTorch, OpenCV, etc.) in `config.json`. Transitive dependencies are resolved automatically.
-- after changing extras, run `ductor docker rebuild` to apply. Build output is streamed live to the terminal.
-
-## Direct API server (optional)
-
-Preferred enable path:
-
-```bash
-ductor api enable
-```
-
-This writes/updates the `api` block in `config.json` and generates a token if missing.
-
-`ductor api enable` requires PyNaCl (used for E2E encryption against the direct API). PyNaCl is **only needed when the direct WebSocket API is enabled** — the core bot, Telegram, and Matrix transports run without it. If it is missing:
-
-```bash
-# pipx install
-pipx inject ductor PyNaCl
-
-# pip install
-pip install "ductor[api]"
-```
-
-Manual config equivalent:
-
-```json
-{
-  "api": {
-    "enabled": true,
-    "host": "0.0.0.0",
-    "port": 8741,
-    "token": "",
-    "chat_id": 0,
-    "allow_public": false
-  }
-}
-```
-
-Notes:
-
-- token is generated and persisted by `ductor api enable` (runtime also generates it on API start if still empty).
-- WebSocket auth frame must include `type="auth"`, `token`, and `e2e_pk` (client ephemeral public key).
-- endpoints:
-  - WebSocket: `ws://<host>:8741/ws`
-  - health: `GET /health`
-  - file download: `GET /files?path=...` (Bearer token)
-  - file upload: `POST /upload` (Bearer token, multipart)
-- default API session uses `api.chat_id` by truthiness (`0` falls back), else first `allowed_user_ids` entry (fallback `1`); clients can override `chat_id` in auth payload.
-- recommended deployment is a private network (for example Tailscale).
+| Platform | Check |
+| --- | --- |
+| Linux or VPS | Use an ordinary user. For a service, check the user systemd instance and whether it survives logout. Telegram polling needs outbound connectivity. No public inbound bot port is required. |
+| macOS | Check that the login user's Launch Agent can find both ductor and the provider CLI. |
+| Windows | Ensure the user running the scheduled task can find both executables. Restart the terminal after changing PATH. |
 
 ## Background service
 
-Install:
+Stop the foreground process before installing a service. Run `ductor service install`,
+then `ductor service status` and `ductor service logs`. Test a normal message
+after logging in again. See [service management](modules/service_management.md)
+for start, stop and uninstall commands on each platform.
 
-```bash
-ductor service install
-```
+## Docker sandboxing
 
-Manage:
+Docker is optional. Review [what still runs on the host](modules/infra.md)
+before enabling it. An account with Docker control may be able to access
+sensitive host data. Use a trusted Docker daemon and a BuildKit-capable build.
 
-```bash
-ductor service status
-ductor service start
-ductor service stop
-ductor service logs
-ductor service uninstall
-```
+1. Check `docker info`. Run `ductor docker enable` and restart the bot.
+2. Use `ductor docker mounts` to inspect paths. Add only required mounts
+   with `ductor docker mount /path/to/project`. Inspect the mapped path
+   under `/mnt/`. Remove access with `ductor docker unmount /path/to/project`.
+3. Check provider access inside the container. Grok and OpenCode home mounts
+   require separate consent through `docker.mount_grok_home` and
+   `docker.mount_opencode_home`. The standard image omits AGY and Oh My Pi.
+4. To refresh the image, first back up container-only data. Review
+   [Docker settings](config.md#dockerconfig) and any extra packages.
+   `ductor docker rebuild` stops the bot and removes the current container
+   and image. The next start builds a replacement.
 
-Backend details and platform quirks: [Service Management](modules/service_management.md)
+An unavailable container blocks interactive provider execution. Check
+the daemon, build output and mount permissions before retrying.
 
-Backends:
+## Matrix setup
 
-- Linux: `systemd --user` service `~/.config/systemd/user/ductor.service`
-- macOS: Launch Agent `~/Library/LaunchAgents/dev.ductor.plist`
-- Windows: Task Scheduler task `ductor`
+Run `ductor install matrix` and follow the [Matrix guide](matrix-setup.md).
+Restrict the account, users and rooms before inviting the bot.
 
-Linux note:
+## Slack setup
 
-- user services survive logout/start on boot only when user linger is enabled (`sudo loginctl enable-linger <user>`). Installer attempts this and prints a hint when it cannot set linger.
+Run `ductor install slack`. Follow the [Slack guide](slack-setup.md) for
+Socket Mode, tokens, events and access lists. Telegram operator mode requires
+Telegram alone. A regular installation can use multiple [transports](modules/messenger.md).
 
-Windows note:
+## Direct API server (optional)
 
-- service install prefers `pythonw.exe -m ductor_bot` (no visible console window),
-- installed Task Scheduler service uses logon trigger + restart-on-failure retries,
-- some systems require elevated terminal permissions for Task Scheduler operations.
-
-Log command behavior:
-
-- Linux: live `journalctl --user -u ductor -f`
-- macOS/Windows: recent lines from `~/.ductor/logs/agent.log` (fallback newest `*.log`)
-
-## VPS notes
-
-Small Linux VPS is enough. Typical path:
-
-```bash
-ssh user@host
-sudo apt update && sudo apt install python3 python3-pip python3-venv nodejs npm docker.io
-pip install pipx
-pipx ensurepath
-pipx install ductor
-ductor
-```
-
-Security basics:
-
-- keep SSH key-only auth
-- enable Docker sandboxing for unattended automation
-- keep `allowed_user_ids` restricted
-- use `/upgrade` or `pipx upgrade ductor`
+Read the [direct API guide](modules/api.md) before enabling the listener.
+Restrict the bind address and protect access to the token. This service is
+independent of the internal agent API. Both grant substantial access.
 
 ## Troubleshooting
 
-### Bot not responding
+| Symptom | First checks |
+| --- | --- |
+| No reply to `/start` | Check `ductor status`, the numeric user ID, token and any second poller. |
+| The menu works but messages fail | Run the chosen CLI under the service account. Check login, model availability and `/diagnose`. |
+| A group is silent | Check the user and group allowlists, Telegram privacy, mention handling and [quiet mode](modules/bot.md). |
+| A scheduled report went missing | Check the time zone, destination and [delivery rules](modules/cron.md). |
+| A webhook fails | Check the hook ID, sender authentication and [webhook listener](modules/webhook.md). |
 
-1. check transport credentials (`telegram_token` / `matrix` block) + allowlists
-2. run `ductor status`
-3. inspect `~/.ductor/logs/agent.log`
-4. run `/diagnose` in chat
-
-### CLI installed but not authenticated
-
-Authenticate at least one provider and restart:
-
-```bash
-claude auth
-# or
-codex auth
-# or
-# authenticate in gemini CLI
-```
-
-### Docker enabled but not running
-
-```bash
-docker info
-```
-
-Then validate `docker.enabled` + image/container names in config.
-
-### Webhooks not arriving
-
-- set `webhooks.enabled: true`
-- expose `127.0.0.1:8742` through tunnel/proxy when external sender is used
-- verify auth settings and hook ID
+Use the [log guide](modules/logging.md) to collect a minimal, redacted failure report.
 
 ## Upgrade and uninstall
 
-Back up your bot home (usually `~/.ductor`) privately before upgrading. Include hidden files and stop any other bots that share the same Python environment. Run `ductor upgrade` from the account that owns the installation. For a manually managed environment, stop the bot, run the matching command below, then restart it with its usual service manager.
+Back up your entire bot home privately, including hidden files. Stop any
+other bots sharing the Python environment. Run `ductor upgrade` as the user
+who owns the installation. For a manually managed update, stop the bot,
+apply the command below and restart using its usual service manager.
 
 | Installation | Upgrade |
 | --- | --- |
 | pipx | `pipx upgrade ductor` |
 | uv tool | `uv tool upgrade ductor` |
 | pip in a virtual environment | `python -m pip install --upgrade --upgrade-strategy eager ductor` |
+| Source checkout | Check out the release and run `uv sync --locked --extra dev` |
 
-For pip, include the extras you use, for example `'ductor[matrix,slack,api]'`. For a source checkout, pull the release and run `uv sync --locked --extra dev`. Rebuild a custom Docker image after reviewing its mounts and backing up any files kept only inside the container.
+For pip, include the extras you use, for example `'ductor[matrix,slack,api]'`.
+Review [migration notes](release-0.30.md) and rebuild older Docker images.
 
-The first startup adds missing configuration defaults and refreshes the managed tools. Sessions, personal tools and memory remain in the bot home. Check `/status` and resume a previous conversation. See [internal API authentication](../SECURITY.md) for custom scripts. If you need to roll back, stop the bot and restore the old environment and corresponding backup together in a separate directory. Keep the upgraded home until you have verified recovery.
+The first startup adds missing defaults and refreshes managed tools.
+Check `ductor --version`, `/status`, a previous conversation and any
+custom [internal integrations](../SECURITY.md). Review tool backups before
+reapplying local edits. To recover, stop the upgraded bot and restore the
+previous environment and matching data backup together in a separate directory.
+Keep the upgraded home until recovery is verified.
 
-Uninstall:
+To uninstall, stop the service and run `ductor service uninstall` if registered.
+Remove the package using the installer that created it, such as `pipx uninstall ductor`.
+Keep your bot home until you have decided which data to retain.
 
-```bash
-pipx uninstall ductor
-rm -rf ~/.ductor  # optional data removal
-```
+[Documentation home](README.md)

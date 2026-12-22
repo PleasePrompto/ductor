@@ -1,21 +1,14 @@
-# Slack Setup Guide
+# Connect Slack
 
-ductor's primary transport is Telegram. Slack is an optional transport you can add at any time — either as the only transport or running alongside Telegram and/or Matrix. The Slack transport uses **Slack Bolt + Socket Mode**, so no public webhook URL is needed.
+Use a dedicated Slack app with Socket Mode. You need both a bot token and an app-level token. No public webhook URL is required.
+Anyone allowed to send tasks can exercise the bot account's host permissions.
+Keep tokens private. [Telegram operator mode](modules/operators.md) excludes other transports.
 
 ## 1. Install Slack support
 
-Slack requires the `slack-bolt` library, which is not included in the base install.
-
-```bash
-# pipx (recommended)
-ductor install slack
-
-# pip
-pip install "ductor[slack]"
-
-# from source
-pip install -e ".[slack]"
-```
+On an existing installation, run `ductor install slack`. For a new environment,
+use `pipx install "ductor[slack]"` or `uv tool install "ductor[slack]"`.
+Source checkouts include the integration with `uv sync --locked --extra dev`.
 
 ## 2. Create a Slack app
 
@@ -154,6 +147,10 @@ User and channel IDs are shown in Slack's profile/channel details UI.
 
 ## Authorization and behavior
 
+Set both `allowed_channels` and `allowed_users` before inviting the app.
+Direct messages use the user allowlist. An empty user list lets every Slack
+user who can reach the bot submit tasks.
+
 | Setting | Effect |
 |---|---|
 | `allowed_channels: []` | Bot operates in every channel it is invited to |
@@ -173,7 +170,7 @@ User and channel IDs are shown in Slack's profile/channel details UI.
 | Buttons | Inline keyboards | None — text commands instead |
 | Command prefix | `/command` | plain keyword or `/command` |
 | Topics | Forum topics (one group) | Native threads |
-| Sub-agent setup | `ductor agents add` (interactive) | Manual via `agents.json` |
+| Sub-agent setup | `ductor agents add` (interactive) | Use the main agent for Slack |
 
 ## Running multiple transports
 
@@ -195,3 +192,5 @@ With `"transports": ["telegram", "slack"]` (Matrix can be added the same way), a
 **`invalid_auth` / connection errors on startup:**
 - Verify `bot_token` starts with `xoxb-` and `app_token` with `xapp-`
 - Confirm Socket Mode is enabled and the app token has `connections:write`
+
+[Configuration](config.md) · [Documentation home](README.md)

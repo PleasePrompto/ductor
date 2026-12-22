@@ -11,7 +11,7 @@ choose another model and `/effort` to change supported reasoning settings.
 | `gemini` | `gemini` | Check local authentication and discovered models. |
 | `antigravity` | `agy` | Check the current command's output. Ductor uses only its stdout and treats an empty reply as an error. |
 | `grok` | `grok` | Check the Grok Build login and whether the selected model accepts the requested effort. |
-| `opencode` | `opencode` | Use a known model or a provider-qualified model ID. |
+| `opencode` | `opencode` | Use a provider-qualified model ID. The sandbox pins OpenCode 1.19.6. |
 | `omp` | `omp` | Configure an [Oh My Pi](omp.md) alias. Tools are off by default. |
 
 Set `provider` and `model` separately. The configured provider takes
@@ -28,6 +28,22 @@ Restart Ductor and select the alias under Codex in `/model`. Ductor sends
 the mapped model ID without a cloud reasoning preset. The Codex settings
 determine the actual endpoint. Ductor does not start a model server.
 
+## Antigravity
+
+Use a CLI supporting [stream-json input and output](https://antigravity.google/docs/cli/headless/).
+Check `agy --help` for both flags, run `agy login` and check `agy models`.
+Use `"provider": "antigravity"` with `"model": "antigravity-default"`
+or a discovered model. Use `/effort` to choose a reasoning level. A fixed
+`--effort` in the CLI parameters takes precedence. The adapter sends one user message over stdin, streams
+matching assistant text and resumes only an explicit conversation ID.
+Remove session, prompt and input/output options from `cli_parameters.antigravity`.
+If the CLI is too old, update it before retrying. No request is replayed
+through the legacy text interface.
+
+For Docker, provide an image with an authenticated `agy` executable.
+The standard image omits it. A missing executable never redirects the
+interactive request to the host. AGY automation requires a host installation.
+
 ## Check the execution path
 
 - Interactive and named sessions use [CLIService](../../ductor_bot/cli/service.py).
@@ -36,8 +52,7 @@ determine the actual endpoint. Ductor does not start a model server.
 - [Cron](cron.md) and webhook `cron_task` runs use a separate
   [task resolver](../../ductor_bot/cli/param_resolver.py). These support
   Claude, Codex, Gemini, Grok and OpenCode. Host jobs can also use an
-  approved [Oh My Pi](omp.md) alias with tools disabled. Choose a supported
-  provider and model if the main chat uses Antigravity.
+  approved [Oh My Pi](omp.md) alias with tools disabled or Antigravity.
 - Review `cli_parameters` per provider. Flags can change approval behavior.
   Keep credentials out of arguments and logs.
 

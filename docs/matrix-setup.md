@@ -1,21 +1,14 @@
-# Matrix Setup Guide
+# Connect Matrix
 
-ductor's primary transport is Telegram. Matrix is an optional second transport you can add at any time — either as the only transport or running alongside Telegram.
+Use a dedicated Matrix bot account. Restrict rooms and senders before sending a real task.
+Anyone allowed to send tasks can exercise the bot account's host permissions.
+Keep tokens private. [Telegram operator mode](modules/operators.md) excludes other transports.
 
 ## 1. Install Matrix support
 
-Matrix requires the `matrix-nio` library, which is not included in the base install.
-
-```bash
-# pipx (recommended)
-ductor install matrix
-
-# pip
-pip install "ductor[matrix]"
-
-# from source
-pip install -e ".[matrix]"
-```
+On an existing installation, run `ductor install matrix`. For a new environment,
+use `pipx install "ductor[matrix]"` or `uv tool install "ductor[matrix]"`.
+Source checkouts include the integration with `uv sync --locked --extra dev`.
 
 ## 2. Create a Matrix account for your bot
 
@@ -100,6 +93,11 @@ On first start, ductor logs in with the password and saves credentials to `~/.du
 
 ## Authorization
 
+**In a multi-user room, mention-only mode bypasses the individual sender
+allowlist.** Any member of an allowed room can trigger a request with a mention
+or reply in that mode. Direct messages still check the sender. Review the
+[Matrix access guide](modules/matrix.md) before inviting other people.
+
 | Setting | Effect |
 |---|---|
 | `allowed_rooms: []` | Bot operates in all rooms it's invited to |
@@ -142,3 +140,5 @@ Session keys are transport-prefixed in persistence (`tg:<chat_id>` vs `mx:<room-
 
 **Token expired / bot stops responding:**
 - Delete `~/.ductor/matrix_store/credentials.json` and restart — ductor will re-login with password
+
+[Configuration](config.md) · [Documentation home](README.md)

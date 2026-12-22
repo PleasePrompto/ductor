@@ -2,38 +2,38 @@ This file gives coding agents a current map of the repository.
 
 ## Project Overview
 
-ductor is a multi-transport chat orchestrator for the official provider CLIs (`claude`, `codex`, `gemini`, `agy`, `grok`, `opencode`).
-It runs Telegram and/or Matrix, can expose an optional direct WebSocket API, keeps state under `~/.ductor`, and supervises the main agent plus optional sub-agents in one asyncio process.
+ductor is a multi-transport chat orchestrator for installed provider CLIs (`claude`, `codex`, `gemini`, `agy`, `grok`, `opencode`, `omp`).
+It runs Telegram, Matrix and/or Slack, can expose an optional direct WebSocket API, keeps state under `~/.ductor`, and supervises the main agent plus optional sub-agents in one asyncio process.
 
 Stack:
 
 - Python 3.11+
 - aiogram 3.x (Telegram)
 - matrix-nio (Matrix, optional extra)
+- slack-bolt (Slack, optional extra)
 - aiohttp (webhook server, internal API, optional direct API)
 - Pydantic 2.x
 - asyncio
 
-## Development Commands
+## Development commands
 
-```bash
-# Setup
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+Use the [developer guide](docs/developer_quickstart.md) for the full check suite.
+Run tests in an isolated profile. No Telegram token is needed for loopback tests.
 
-# Run
-ductor
-ductor -v
-
-# Tests
-pytest
-pytest -k "pattern"
-
-# Quality
-ruff format .
-ruff check .
-mypy ductor_bot
+```sh
+uv sync --locked --extra dev --python 3.13
+uv run --no-sync pytest -q
+uv run --no-sync ruff format --check .
+uv run --no-sync ruff check .
+uv run --no-sync mypy ductor_bot
+uv run --no-sync python -m ductor_bot.i18n.check
 ```
+
+Review [operator access](docs/modules/operators.md) and [security](SECURITY.md)
+when changing identity checks, file access or execution paths. Managed guest
+requests must never reach the host agent. Keep provider inputs, raw errors
+and secrets out of logs. Verify [upgrade behavior](docs/installation.md#upgrade-and-uninstall)
+when changing defaults or workspace seeding.
 
 ## Runtime Flow
 
@@ -68,6 +68,7 @@ Observer / TaskHub / InterAgentBus callback
 | `messenger/` | transport protocol, capabilities, notifications, registry, multi-transport adapter |
 | `messenger/telegram/` | Telegram transport: middleware, handlers, startup, callback routing, file/media UX |
 | `messenger/matrix/` | Matrix transport: sync loop, auth, segment streaming, reaction buttons, media |
+| `messenger/slack/` | Slack transport: Socket Mode bot, native streaming, ID mapping, sender/media |
 | `orchestrator/` | command routing, directives/hooks, flows, provider/session/task wiring, lifecycle split |
 | `bus/` | unified `Envelope`, `MessageBus`, shared `LockPool`, delivery adapters |
 | `cli/` | provider wrappers, stream parsing, auth detection, model caches, process registry |
@@ -79,7 +80,8 @@ Observer / TaskHub / InterAgentBus callback
 | `cron/`, `webhook/`, `heartbeat/`, `cleanup/` | in-process automation observers |
 | `workspace/` | `~/.ductor` path model, seeding, rule deployment/sync, skill sync |
 | `infra/` | PID lock, service backends, Docker manager, restart/update/recovery helpers |
-| `files/`, `security/`, `text/` | shared file/path safety, prompt safety, formatting helpers |
+| `files/` | shared file/path safety, MIME detection, image processing (`image_processor.py`: resize/convert incoming images) |
+| `security/`, `text/` | prompt safety, formatting helpers |
 
 ## Key Runtime Patterns
 
@@ -87,12 +89,12 @@ Observer / TaskHub / InterAgentBus callback
 - Session identity is `SessionKey(transport, chat_id, topic_id)` across Telegram chats/topics, Matrix rooms (mapped int), and API channel isolation.
 - `/new` resets the configured default-provider bucket for the active session key.
 - `/reset` resets the currently active provider bucket for the active session key.
-- `MessageBus` is the single async delivery path for observers, task callbacks, webhook wake results, and async inter-agent responses.
+- `MessageBus` is the single async delivery path for observers, task callbacks, webhook wake results, and async inter-agent responses. Delivery is transport-aware: UNICAST envelopes route to the matching transport only, with cascading fallback when the target transport is unavailable.
 - Telegram ingress and `MessageBus` share one `LockPool`; `ApiServer` currently uses its own lock pool.
 - Workspace init is zone-based:
   - Zone 2 overwrite: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, framework-managed tool scripts
   - Zone 3 seed-once: user-owned files
-- Rule sync is mtime-based for sibling `CLAUDE.md` / `AGENTS.md` / `GEMINI.md`; cron task folders additionally get missing rule backfill.
+- Rule sync is mtime-based for sibling `CLAUDE.md` / `AGENTS.md` / `GEMINI.md`; cron task folders additionally get missing rule backfill. `AGENTS.md` serves Codex, Grok **and** OpenCode — like Codex, Grok and opencode load project rules from `AGENTS.md` (`RulesSelector` deploys it when any of them is authenticated).
 - Skill sync spans `~/.ductor/workspace/skills`, `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/skills`, `~/.grok/skills`, `~/.config/opencode/skills`:
   - normal mode: links/junctions
   - Docker mode: managed copies (`.ductor_managed`)
@@ -103,9 +105,9 @@ Observer / TaskHub / InterAgentBus callback
 All run as in-process asyncio tasks:
 
 - `BackgroundObserver` (named sessions)
-- `CronObserver`
+- `CronObserver` (results route UNICAST when job has `chat_id`, BROADCAST otherwise)
 - `WebhookObserver`
-- `HeartbeatObserver`
+- `HeartbeatObserver` (supports `group_targets` with per-target overrides)
 - `CleanupObserver`
 - `CodexCacheObserver`
 - `GeminiCacheObserver`
@@ -117,7 +119,7 @@ All run as in-process asyncio tasks:
 - skill sync watcher
 - update observer (upgradeable installs)
 
-The five model-cache observers start only for provider CLIs found by startup auth detection (`installed_providers`), not by a plain PATH lookup.
+Model-cache observers start only for provider CLIs found by startup auth detection (`installed_providers`), not by a plain PATH lookup.
 
 ## Service Backends
 

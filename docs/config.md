@@ -1,12 +1,27 @@
-# Configuration
+# Configuration reference
 
-Runtime config file: `~/.ductor/config/config.json`.
+Use `ductor onboarding` for the first setup. Edit the existing
+`~/.ductor/config/config.json` for subsequent changes. Copy only the
+settings you need from [the example](../config.example.json). Keep tokens
+and paths private. Validate JSON and back up the original before editing.
 
-Seed source: `<repo>/config.example.json` (source checkout) or packaged fallback `ductor_bot/_config_example.json` (installed mode).
+| Task | Start with |
+| --- | --- |
+| Connect a chat | [Telegram](modules/bot.md), [Matrix](matrix-setup.md), [Slack](slack-setup.md) |
+| Change host access | [Operator mode](modules/operators.md), [file and Git controls](#file_git_projects) |
+| Choose a working directory | [Host default](#cli_cwd), [topic mappings](#project_roots), [project picker](#project_picker_enabled) |
+| Change providers | [Coding CLIs](modules/cli.md), [local Codex models](#use-a-local-model-through-codex), [Oh My Pi](modules/omp.md) |
+| Select Claude accounts or roles | [Accounts](modules/operators.md#switch-claude-code-accounts), [personas](modules/personas.md) |
+| Tune scheduled work | [Tasks](#tasksconfig), [heartbeat](#heartbeatconfig), [automation](automation.md) |
+| Protect persistent memory | [Memory guard](#memoryguardconfig), [workspace](modules/workspace.md) |
+| Know when changes take effect | [Reload and restart](modules/config_reload.md) |
 
-## Config Creation
+## Config creation
 
-Primary path: `ductor onboarding` (interactive wizard) writes `config.json` with user-provided values merged into `AgentConfig` defaults.
+First-run setup combines your choices with `AgentConfig` defaults.
+Source installations use `config.example.json` as a seed. Installed wheels
+include `ductor_bot/_config_example.json`. The two can differ from runtime
+defaults, especially the example model and timeout.
 
 ## Use a local model through Codex
 
@@ -79,7 +94,19 @@ Changes take effect on the next CLI invocation (mtime-based cache invalidation, 
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `log_level` | `str` | `"INFO"` | Applied at startup unless CLI `--verbose` is used |
-| `provider` | `str` | `"claude"` | Default provider |
+| `provider` | `str` | `"claude"` | Explicit backend for the configured default model |
+| `codex_local_models` | object | `{}` | Local Codex alias to model ID |
+| `omp_models` | object | `{}` | Up to 20 explicit [Oh My Pi](modules/omp.md) aliases |
+| `omp_allow_tools` | boolean | `false` | Allow OMP tools only with `bypassPermissions` on interactive calls |
+| `telegram_operator_ids` | list of integers | `[]` | Explicit Telegram host operators. Must match `allowed_user_ids` when enabled |
+| `file_management_enabled` | boolean | `false` | Private Linux file management for operators |
+| `project_picker_enabled` | boolean | `false` | Operator project selection in eligible topics |
+| `managed_topics` | list | `[]` | Reserved groups with dedicated [Linux workers](modules/operators.md#managed-guest-topics-on-linux) |
+| `claude_accounts` | object | `{}` | Alias to private Claude configuration directory |
+| `claude_account` | string | `""` | Active configured Claude alias |
+| `personas` | object | `{}` | Claude role name to trusted instructions |
+| `persona_prompt` | boolean | `false` | Offer a role before the first eligible request |
+| `slack` | `SlackConfig` | empty | Socket Mode tokens and channel and user allowlists. See [Slack setup](slack-setup.md) |
 | `model` | `str` | `"opus"` | Default model ID |
 | `ductor_home` | `str` | `"~/.ductor"` | Runtime home root |
 | `idle_timeout_minutes` | `int` | `1440` | Session freshness idle timeout (`0` disables idle expiry) |
@@ -100,7 +127,7 @@ Changes take effect on the next CLI invocation (mtime-based cache invalidation, 
 | `file_git_projects` | `list[GitProject]` | `[]` | Explicitly trusted Git checkout roots, matching HTTPS origin URLs and fixed branches for Telegram operators |
 | `file_access` | `str` | `"all"` | File access scope (`all`, `home`, `workspace`) for file sends and API `GET /files`; unknown values fall back to workspace-only |
 | `gemini_api_key` | `str \| None` | `None` | Config fallback key injected for Gemini API-key mode |
-| `transport` | `str` | `"telegram"` | Messaging transport: `"telegram"` or `"matrix"` |
+| `transport` | `str` | `"telegram"` | Messaging transport, one of `"telegram"`, `"matrix"`, `"slack"` |
 | `transports` | `list[str]` | `[]` | List of transports to run in parallel (e.g. `["telegram", "matrix"]`). When empty, falls back to single `transport` value. |
 | `telegram_token` | `str` | `""` | Telegram bot token (required when `transport=telegram`) |
 | `allowed_user_ids` | `list[int]` | `[]` | Telegram user allowlist (applies in both private and group chats) |
@@ -700,7 +727,11 @@ Toggles are read live from `config.json` on each skill-sync tick (independent of
 
 `Orchestrator.create()` starts `ConfigReloader`, which polls `config.json` content every 5 seconds, validates it with `AgentConfig`, diffs top-level fields, and applies safe changes without restart. Content comparison avoids missing rapid or equal-size rewrites on filesystems with coarse timestamp updates.
 
-Hot-reloadable top-level fields:
+When entering, using or leaving operator mode, a restart-required edit defers
+the entire update. Restart after any change to operators, users, guest topics,
+groups or restricted features. Check [reload behavior](modules/config_reload.md).
+
+The following fields can otherwise take effect at runtime.
 
 - `model`, `provider`, `reasoning_effort`
 - `cli_timeout`, `max_budget_usd`, `max_turns`, `max_session_messages`
@@ -738,9 +769,8 @@ Restart classification is computed from `AgentConfig` top-level schema fields.
 - Gemini aliases are hardcoded: `auto`, `pro`, `flash`, `flash-lite`.
 - Runtime Gemini models are discovered from local Gemini CLI files at startup.
 - Antigravity has a built-in `antigravity-default` model and runtime model display names discovered from `agy models`.
-  The Telegram `/model` selector currently exposes only `antigravity-default`
-  because `agy` model selection is not reliable there; discovered display names
-  are still known to directives and API provider metadata.
+  The Telegram model picker includes the default and discovered names.
+- Oh My Pi uses configured `omp-` aliases. The full model selector goes only to the OMP executable.
 - Grok Build models have a hardcoded fallback list (`grok-4.5`, `grok-composer-2.5-fast`) and refresh from `grok models` at startup (discovery order preserved). The Telegram `/model` selector shows the discovery-ordered IDs via `get_grok_models_ordered()`.
 - OpenCode model IDs always take the `<provider>/<model>` form and depend on the providers configured in opencode; they refresh from `opencode models` at startup. There is no hardcoded fallback list.
 - Provider resolution (`provider_for(model_id)`):
@@ -749,6 +779,7 @@ Restart classification is computed from `AgentConfig` top-level schema fields.
   - Antigravity when in the built-in/discovered set or when model looks like `antigravity-*`,
   - Grok when in `GROK_MODELS`/discovered set or when model looks like `grok-*`,
   - OpenCode when the model ID contains a `/` (the `<provider>/<model>` separator, which no other provider uses),
+  - configured OMP aliases when routed through the service,
   - otherwise Codex.
 
 ## Timezone Resolution
@@ -813,8 +844,7 @@ Behavior:
 - startup load uses cached data when fresh and refreshes only when stale/missing,
 - refreshed hourly in background,
 - refresh callback updates runtime Antigravity model registry (`set_antigravity_models(...)`) used by directives and API provider metadata.
-- the Telegram `/model` selector intentionally offers only `antigravity-default`
-  and displays the current `agy` model-selection limitation.
+- the Telegram picker shows the default and discovered models. See [AGY requirements](modules/cli.md#antigravity).
 
 ## Grok Model Cache
 
@@ -860,7 +890,7 @@ Managed via:
 
 | Field | Type | Required | Default | Notes |
 |---|---|---|---|---|
-| `name` | `str` | yes | | Unique lowercase identifier |
+| `name` | `str` | yes | | Unique portable directory name. Avoid reserved names, separators, trailing dots and leading or trailing spaces |
 | `transport` | `str` | no | `"telegram"` | `"telegram"` or `"matrix"` |
 | `telegram_token` | `str` | conditional | | Required when `transport=telegram` |
 | `matrix` | `MatrixConfig` | conditional | | Required when `transport=matrix` |
@@ -948,14 +978,14 @@ Notes:
 
 ### `agents.json` watcher behavior
 
-`AgentSupervisor` watches `agents.json` (mtime poll every 5s):
+The supervisor monitors the registry. New entries start an agent and
+removed entries stop it. Changes to transport identity or access lists
+require the affected agent to restart. Invalid configurations can stop an
+agent. Check the registry and [supervisor logs](modules/supervisor.md).
 
-- new entry -> start sub-agent
-- removed entry -> stop sub-agent
-- restart triggers for running agents:
-  - `transport` changed
-  - Telegram identity changed (`telegram_token`)
-  - Matrix identity changed (`matrix.homeserver` or `matrix.user_id`)
-- other field changes currently do not auto-restart running agents
+Sub-agents cannot inherit the main bot's list of messaging accounts,
+file management, Git grants, persona catalogue, Claude account picker or
+guest topics. With operator mode enabled, use Telegram only, a nonempty
+subset of the main operator IDs and no reserved guest groups.
 
-For non-token field updates on a running agent, use `/agent_restart <name>` (or restart the bot) to apply them immediately.
+[Documentation home](README.md)
