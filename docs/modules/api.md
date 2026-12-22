@@ -1,123 +1,68 @@
-# api/
+# Connect a trusted client to the bot API
 
-Direct WebSocket API server for non-Telegram clients.
+The direct API is optional and disabled by default. It shares Ductor's
+orchestrator and host privileges. Use a private, authenticated network or
+a TLS endpoint. Keep this API disabled in [Telegram operator mode](operators.md).
 
-## Purpose
+## Enable local access
 
-Provides transport-independent access to the same orchestrator/session system used by Telegram.
-
-- E2E encrypted WebSocket session (NaCl Box)
-- authenticated file download/upload endpoints
-- shared session model (`SessionKey`) with optional channel isolation
-
-## Files
-
-- `api/crypto.py`: E2E session (`E2ESession`)
-- `api/server.py`: WebSocket + HTTP handlers, auth, streaming dispatch, file endpoints
-
-## Config (`config.api`)
-
-| Field | Default | Description |
-|---|---|---|
-| `enabled` | `false` | start API server |
-| `host` | `0.0.0.0` | bind address |
-| `port` | `8741` | API port |
-| `token` | `""` | auth token (generated when enabling/first start fallback) |
-| `chat_id` | `0` | default chat scope (`0` -> fallback to first `allowed_user_ids`, else `1`) |
-| `allow_public` | `false` | suppress tailscale warning |
-
-## Auth and E2E handshake
-
-Endpoint: `ws://<host>:<port>/ws`
-
-Client first frame (plaintext):
+Install the API integration with `ductor install api`. Configure the listener
+before starting it. For a local-only deployment, use the following settings.
 
 ```json
-{"type":"auth","token":"...","e2e_pk":"...","chat_id":123,"channel_id":77}
+{
+  "api": {"enabled": true, "host": "127.0.0.1", "port": 8741},
+  "file_access": "workspace"
+}
 ```
 
-Required:
+Restart the bot. If `api.token` is empty, the bot generates and persists a
+token. Deliver it to the client through a private channel. The default bind
+address is `0.0.0.0`. Setting `allow_public` suppresses a warning and provides
+no network access control. Use `ductor api disable` and restart to remove
+access.
 
-- `type=auth`
-- valid `token`
-- valid `e2e_pk` (base64 Curve25519 public key)
+## WebSocket protocol
 
-Optional session scope:
+The client sends a JSON `auth` frame to `/ws` with `token` and `e2e_pk`
+(the base64 public key). Optional positive integer `chat_id` and `channel_id`
+select the conversation. The `auth_ok` frame returns the server public key,
+selected identifiers and provider metadata.
 
-- `chat_id`: positive int
-- `channel_id`: positive int (mapped to `SessionKey.topic_id`)
+**Both handshake frames precede application-layer encryption.** Protect
+the connection from the first byte. Subsequent JSON messages use the
+[existing NaCl Box implementation](../../ductor_bot/api/crypto.py).
+The transmitted string is base64 of the nonce followed by authenticated
+ciphertext. Create a fresh key pair on each connection.
 
-Server responds (last plaintext frame):
+| Request | Expected response |
+| --- | --- |
+| `{"type":"message","text":"Hello"}` | Optional `text_delta`, `tool_activity` and `system_status` events followed by `result`. |
+| `{"type":"abort"}` or a message with the exact text `/stop` | `abort_ok` with a kill count. Aborting affects the whole chat, including other channels. |
 
-```json
-{"type":"auth_ok","chat_id":123,"channel_id":77,"e2e_pk":"...","providers":[...]}
-```
+The server handles one frame at a time on each connection. An abort queued
+on the same socket can wait for an in-progress request to finish.
 
-After `auth_ok`, all frames are encrypted.
+## Choose chat IDs carefully
 
-## Session identity in API
-
-API uses `SessionKey("api", chat_id, topic_id)`.
-
-- `topic_id` is populated from `channel_id` in auth payload
-- without `channel_id`, session is chat-scoped only
-
-This allows multiple API channels to maintain isolated contexts under one `chat_id`.
-
-## Encrypted message flow
-
-Client message:
-
-```json
-{"type":"message","text":"..."}
-```
-
-Server streaming events:
-
-- `text_delta`
-- `tool_activity`
-- `system_status`
-- final `result` (`text`, `stream_fallback`, optional `files`)
-
-Abort:
-
-- client sends `{"type":"abort"}` or text message `/stop`
-- server returns `abort_ok` with kill count
-
-Current scope nuance:
-
-- API abort is currently chat-scoped, not channel-scoped, because the abort path kills active work by `chat_id`
+The [server](../../ductor_bot/api/server.py) uses the default Telegram
+session namespace for compatibility. A client using the same chat and channel
+IDs as a Telegram chat and topic can **resume that conversation**. Without
+`channel_id` the session is chat-wide. The default chat is `api.chat_id`,
+then the first allowed Telegram user, then `1`. Assign separate IDs when
+separate conversation histories are needed. The API token grants access
+across these IDs.
 
 ## HTTP endpoints
 
-- `GET /health` (no auth)
-- `GET /files?path=...` (Bearer token + allowed-root checks)
-- `POST /upload` (Bearer token + multipart)
+| Request | Behavior |
+| --- | --- |
+| `GET /health` | Unauthenticated service health check. |
+| `GET /files?path=…` | Bearer token and path check according to [file access](files.md). |
+| `POST /upload` | Bearer token and multipart `file` field first, then optional `caption`. Maximum file size is 50 MiB. |
 
-Upload target:
+Uploads go under `workspace/api_files/YYYY-MM-DD/`. The response includes
+`path`, `name`, `mime`, `size` and a prepared `prompt`. HTTP file traffic
+does not use WebSocket frame encryption. Protect those requests separately.
 
-- `~/.ductor/workspace/api_files/YYYY-MM-DD/...`
-
-## File safety model
-
-`GET /files` path checks use `file_access` mapping:
-
-- `all` -> unrestricted
-- `home` -> home-root limited
-- `workspace` -> `~/.ductor/workspace` limited
-
-MIME and file-tag parsing share helpers from `ductor_bot/files/`.
-
-## Error model
-
-Auth-phase errors are plaintext (`auth_timeout`, `auth_required`, `auth_failed`).
-Session-phase errors are encrypted (`decrypt_failed`, `empty`, `unknown_type`, `no_handler`, `internal_error`).
-
-## Wiring
-
-`orchestrator/lifecycle.start_api_server(...)` wires:
-
-- message handler -> `Orchestrator.handle_message_streaming`
-- abort handler -> `Orchestrator.abort`
-- file context (allowed roots, upload dir, workspace)
-- provider metadata and active state getter
+[Bot guides](README.md) · [Security boundaries](security.md) · [Conversation state](session.md)

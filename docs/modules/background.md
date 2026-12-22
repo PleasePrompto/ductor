@@ -1,62 +1,36 @@
-# background/
+# Run a second conversation in parallel
 
-Named background session execution for `/session`.
+Use `/session` for work you want to follow up on independently of the
+current chat. Ask the agent to create a [delegated task](tasks.md) when
+a worker should report back to a parent agent instead.
 
-Scope: this module is only `/session` named-session execution. Delegated tasks are documented in `docs/modules/tasks.md`.
+## Start and follow up
 
-## Files
+```text
+/session Compare the two test reports and list regressions.
+/sessions
+```
 
-- `background/observer.py`: `BackgroundObserver` lifecycle, execution, cancellation, result callback
-- `background/models.py`: `BackgroundSubmit`, `BackgroundTask`, `BackgroundResult`
+The first command starts a named session using the default target. To pick
+a provider, use a supported selector such as `/session @codex <prompt>`.
+The second command opens the list of named sessions. Select the conversation
+to continue it or end it when finished.
 
-## Purpose
+You can continue the foreground chat while the other request runs. Both
+can read and change the same files. Avoid concurrent edits to the same
+project. A separate conversation does not create a separate working tree.
 
-Run named session work asynchronously without blocking chat flow.
+## If a result is late
 
-Typical flow:
+1. Check `/sessions` for a running, idle or ended entry.
+2. Check `timeouts.background` and the provider login. The background
+   observer permits up to five concurrent jobs per chat.
+3. Inspect the [delivery route](bus.md) and [logs](logging.md). An interrupted
+   request can leave session metadata even after its process has stopped.
 
-1. user sends `/session <prompt>`
-2. named session is created in registry
-3. background task runs via `BackgroundObserver`
-4. result is wrapped and delivered through message bus
-5. named session metadata is updated with returned session ID
+The [background observer](../../ductor_bot/background/observer.py) tracks
+running processes in memory. The [named registry](../../ductor_bot/session/named.py)
+stores the provider, session ID, status and recent prompt information under
+`named_sessions.json`. Protect this file like the rest of the workspace.
 
-## Execution model
-
-`BackgroundObserver.submit(...)`:
-
-- enforces per-chat cap (`MAX_TASKS_PER_CHAT = 5`)
-- creates in-memory `BackgroundTask`
-- starts async worker task
-- auto-removes completed in-memory entries
-
-Two execution paths:
-
-- named session (`session_name` set): CLIService execution with resume support
-- stateless one-shot (no session): shared one-shot runner (`infra/task_runner.py`)
-
-Timeout source:
-
-- observer is constructed with `config.timeouts.background`
-
-## Status values
-
-Common statuses:
-
-- `ok` (named-session success)
-- `success` (stateless success)
-- `error:timeout`, `error:cli`, `error:internal`, `error:cli_not_found`
-- `aborted`
-
-## Wiring
-
-- observer is created by `ObserverManager.init_task_observers(...)`
-- result callback is wired in `ObserverManager.wire_to_bus(...)`
-- delivery formatting/injection is handled by `MessageBus` + registered transport adapters (`TelegramTransport`, `MatrixTransport`)
-
-## Limits and persistence
-
-- in-memory running task map is not persisted
-- named-session metadata persistence lives in `session/named.py` (`named_sessions.json`)
-- startup recovery may resume eligible named sessions that were persisted as `running` when Telegram is the primary transport
-- Matrix-primary startup currently does not run the same recovery pipeline
+[Bot guides](README.md) · [Conversation state](session.md) · [Tasks](tasks.md)

@@ -1,63 +1,42 @@
-# cleanup/
+# Media retention
 
-Daily retention cleanup for workspace file-drop directories.
+Ductor enables automatic cleanup by default. Keep durable reports and project
+files outside the temporary output and media directories.
 
-## Files
+| Workspace directory | Setting under `cleanup` | Default |
+| --- | --- | --- |
+| `telegram_files/` and `matrix_files/` | `media_files_days` | 30 days |
+| `output_to_user/` | `output_to_user_days` | 30 days |
+| `api_files/` | `api_files_days` | 30 days |
 
-- `cleanup/observer.py`: `CleanupObserver`, retention execution, scheduler loop.
-- `cleanup/__init__.py`: exports `CleanupObserver`.
+## Change the retention period
 
-## Purpose
+For example, retain incoming media for seven days while keeping outgoing
+reports for sixty days.
 
-Targets retention cleanup in:
+```json
+{
+  "cleanup": {
+    "enabled": true,
+    "media_files_days": 7,
+    "output_to_user_days": 60,
+    "api_files_days": 30,
+    "check_hour": 3
+  }
+}
+```
 
-- `~/.ductor/workspace/telegram_files/` (Telegram media)
-- `~/.ductor/workspace/matrix_files/` (Matrix media)
-- `~/.ductor/workspace/output_to_user/`
-- `~/.ductor/workspace/api_files/`
+The [cleanup observer](../../ductor_bot/cleanup/observer.py) checks hourly.
+It runs once when a check falls in the configured hour, using `user_timezone`.
+A bot that is offline during that hour may miss the day's cleanup.
+The cutoff uses each file's modification time. Empty subdirectories are removed.
 
-## Config (`AgentConfig.cleanup`)
+**Deletion is permanent.** To disable cleanup, set `cleanup.enabled` to
+`false` and restart. Zero retention days can make existing files immediately
+eligible for deletion. Older configurations can still use `telegram_files_days`.
+When both names appear, `media_files_days` takes precedence.
 
-| Field | Type | Default | Notes |
-|---|---|---|---|
-| `enabled` | `bool` | `true` | Master toggle |
-| `media_files_days` | `int` | `30` | Retention for media files (telegram + matrix) |
-| `output_to_user_days` | `int` | `30` | Retention for `output_to_user` |
-| `api_files_days` | `int` | `30` | Retention for `api_files` |
-| `check_hour` | `int` | `3` | Local hour (`user_timezone`) when cleanup is eligible |
+[Task retention](tasks.md), [log rotation](logging.md) and the [operator
+trash directory](operators.md) have separate lifecycles.
 
-## Lifecycle
-
-`CleanupObserver.start()`:
-
-1. exits early if `cleanup.enabled=false`
-2. starts background loop with crash callback logging
-
-Loop behavior:
-
-1. wakes every hour (`_CHECK_INTERVAL = 3600`)
-2. resolves local time via `resolve_user_timezone(config.user_timezone)`
-3. runs cleanup only when `now.hour == check_hour`
-4. runs at most once per day (`_last_run_date` guard)
-
-Execution detail: actual deletion work runs in `asyncio.to_thread(_run_cleanup, ...)` so the observer never blocks the event loop.
-
-## Deletion Rules
-
-`_delete_old_files(directory, max_age_days)`:
-
-- deletes files older than `max_age_days`
-- walks directory trees recursively
-- prunes empty subdirectories after file deletion
-- logs warnings on per-file deletion errors
-
-Current behavior implication:
-
-- Telegram/API uploads are saved under date subdirectories (`YYYY-MM-DD/`),
-- those nested files are eligible for cleanup once they pass retention age.
-
-## Wiring
-
-- created in `Orchestrator.__init__`
-- started in `Orchestrator.create()`
-- stopped in `Orchestrator.shutdown()`
+[Bot guides](README.md) · [Workspace](workspace.md) · [Files](files.md)

@@ -1,55 +1,40 @@
-# security/
+# Decide who can use the agent
 
-Input and file-path safety utilities.
+A normal conversation can cause a provider CLI to read files, write code
+and run commands with the bot account's permissions. Treat access to such
+a conversation as access to that account.
 
-## Files
+## Before accepting the first message
 
-- `content.py`: suspicious prompt-pattern detection.
-- `paths.py`: file path validation against allowed roots.
+1. Run the bot as a dedicated, unprivileged user. Only grant it paths,
+   provider credentials and network access it needs.
+2. Set explicit [user and chat allowlists](messenger.md). On Telegram, use
+   [managed guest topics](operators.md#managed-guest-topics-on-linux) when
+   guests need a separate, restricted worker.
+3. Review `permission_mode`. Its default is `bypassPermissions`. Inspect
+   provider-specific flags and local project instructions before allowing
+   unattended work.
+4. Set `file_access` to `workspace` for narrow outbound file delivery.
+   The default `all` allows broad file access. This setting does **not**
+   confine commands run by the provider CLI.
+5. Keep [webhooks](webhook.md) and the [direct API](api.md) disabled unless
+   required. Use private bindings and protect authentication credentials.
 
-## Public API
+## Check the less visible paths
 
-- `detect_suspicious_patterns(text) -> list[str]`
-- `validate_file_path(path, allowed_roots) -> Path`
-- `is_path_safe(path, allowed_roots) -> bool`
+| Boundary | What to verify |
+| --- | --- |
+| Chat input | The [pattern detector](../../ductor_bot/security/content.py) can flag suspicious content. It does not enforce authorization. Treat files, tool output and forwarded text as untrusted. |
+| Sessions | Topics separate conversation state. Agents still share files, environment and enabled skills within their configured scope. |
+| Project folders | A working directory changes where a CLI starts. Check repository-local settings, hooks and instructions before opening a project. |
+| Containers | [Docker](infra.md) covers selected provider calls. Scheduled scripts and host-side integrations can still execute on the host. |
+| Credentials | Protect `config/config.json`, `.env`, API tokens, CLI stores, task folders, memory, logs and backups. Never paste secrets into a chat. |
 
-## Suspicious Pattern Detection
+## If access was granted by mistake
 
-`detect_suspicious_patterns()` returns matched pattern names such as:
+Stop the service, remove the affected IDs and rotate exposed credentials.
+Review recent tasks, scheduled jobs, webhook definitions, changed project
+files and access logs. Restart with the intended policy and test a denied
+request as well as an authorized one.
 
-- `instruction_override`
-- `role_hijack`
-- `fake_system_prompt`
-- `special_token`
-- `llama_markers`
-- `anthropic_markers`
-- `internal_file_ref`
-- `tool_injection`
-- `cli_flag_injection`
-- `file_tag_injection`
-
-Implementation details:
-
-- folds selected fullwidth characters to ASCII before matching (`_fold_fullwidth`).
-- returns matches only; does not block by itself.
-
-Current use in orchestrator: log warning only.
-
-## Path Validation
-
-`validate_file_path()`:
-
-1. reject null bytes,
-2. reject control characters (newline `\\n` is explicitly allowed),
-3. resolve to absolute path,
-4. require containment in one of `allowed_roots` via `is_relative_to`.
-
-Violation raises `PathValidationError`.
-
-`is_path_safe()` wraps this as a non-throwing boolean check.
-
-Current call sites:
-
-- Telegram file send path (`messenger/telegram/sender.py`)
-- API file download endpoint (`api/server.py`)
-- file-browser directory navigation guard (`messenger/telegram/file_browser.py`)
+[Bot guides](README.md) · [Operator controls](operators.md) · [Security reporting](../../SECURITY.md)

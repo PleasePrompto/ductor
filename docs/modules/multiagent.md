@@ -1,203 +1,55 @@
-# multiagent/
+# Run several agents
 
-Multi-agent runtime: run multiple independent ductor agents in one process.
+Use a separate agent when you need another bot identity, default model or
+set of scheduled jobs. For parallel work in one chat, a [named session](background.md)
+or [delegated task](tasks.md) usually needs less setup.
 
-## Files
+## Add an assistant
 
-- `multiagent/supervisor.py`: `AgentSupervisor` lifecycle, health, crash recovery, agents watcher
-- `multiagent/stack.py`: `AgentStack` container (config + bot + orchestrator)
-- `multiagent/bus.py`: `InterAgentBus` (sync + async inter-agent messaging)
-- `multiagent/internal_api.py`: localhost HTTP bridge for tool scripts (`/interagent/*`, `/tasks/*`)
-- `multiagent/models.py`: `SubAgentConfig`, merge helpers
-- `multiagent/registry.py`: `agents.json` read/write
-- `multiagent/health.py`: per-agent health model
-- `multiagent/shared_knowledge.py`: shared knowledge sync (`SHAREDMEMORY.md`)
-- `multiagent/commands.py`: Telegram commands (`/agents`, `/agent_start`, `/agent_stop`, `/agent_restart`)
+1. Run `ductor agents add coder` on the host. The wizard asks for a Telegram
+   token and permitted users and groups. Give each bot its own token. Use
+   `agents.json` for a Matrix sub-agent with a separate Matrix account.
+2. Review `agents.json` in the main Ductor home. List each agent's allowed
+   users explicitly. Set provider, model and `cli_cwd` there if needed.
+   Most omitted settings inherit from the main agent. Sub-agents need their
+   own explicit host working directory and direct API configuration.
+3. Check `ductor agents list` or `/agents` on the main bot. Send a test
+   request to each account. Use `/agent_stop coder`, `/agent_start coder`
+   or `/agent_restart coder` to manage it without stopping the main bot.
 
-## Runtime model
+In [operator mode](operators.md), sub-agents must use Telegram and a nonempty
+subset of the main operator IDs. Keep managed groups off their allowlists.
+File management, Git grants, the topic picker, managed guest topics and
+Claude account switching stay with the main bot.
 
-```text
-AgentSupervisor
-  +-- AgentStack "main"
-  +-- AgentStack "sub-*" (0..n)
-  +-- InterAgentBus
-  +-- InternalAgentAPI (localhost bridge)
-  +-- optional TaskHub (shared)
-  +-- SharedKnowledgeSync
-  +-- FileWatcher(agents.json)
-```
+## Know what is shared
 
-Each stack is isolated (token/workspace/sessions), but shares process/event-loop infrastructure.
+Each assistant has a home in `agents/<name>/`, a workspace, conversations
+and automation files. All run in one process under the same host account.
+They share a log, the optional task hub and a communication bus. A separate
+workspace cannot protect secrets from another agent running commands as
+the same user.
 
-## Startup sequence (`AgentSupervisor.start`)
+Put common notes in `SHAREDMEMORY.md` in the main home. The
+[knowledge synchronizer](../../ductor_bot/multiagent/shared_knowledge.py)
+mirrors the shared section into each agent's `MAINMEMORY.md`. Edit the
+source to change it for everyone. Keep credentials out of shared notes.
 
-1. start inter-agent bus
-2. start internal API
-3. optional shared task hub
-4. create/start main stack
-5. wait for main readiness
-6. start sub-agents from `agents.json`
-7. start shared knowledge sync
-8. start `agents.json` watcher
+## Send work between agents
 
-## Dynamic agent changes
+The agent tools can wait for a reply or return a task ID for asynchronous
+work. The recipient uses a conversation scoped to the sender and available
+source context. Use `new_session` to start fresh. Provide `chat_id` and
+`topic_id` to route a response back to its topic. `reply_to` selects the
+receiving agent and `silent` suppresses the recipient's start notification.
 
-Watcher polls `agents.json` every 5s.
+The [internal HTTP bridge](../../ductor_bot/multiagent/internal_api.py)
+serves `/interagent/` and `/tasks/` routes on `interagent_port` (default
+8799). Every route, including health, requires the per-start bearer token.
+Protect `config/internal.token`. The listener binds to loopback on a normal
+host and **all interfaces** in Docker mode. Restrict network access to the
+bot and its containers.
 
-- added entry -> start sub-agent
-- removed entry -> stop sub-agent
-- restart triggers for running sub-agents:
-  - `transport` changed
-  - Telegram identity changed (`telegram_token`)
-  - Matrix identity changed (`matrix.homeserver` or `matrix.user_id`)
-- other field changes do not auto-restart running agent
+Before `ductor agents remove coder`, save any files and results you need.
 
-## Crash/restart policy
-
-Per agent `_supervised_run` behavior:
-
-- clean exit -> stop
-- exit code `42`:
-  - main -> propagate full process/service restart
-  - sub-agent -> in-process hot-reload
-- crash:
-  - sub-agent -> exponential backoff retries (5s, 10s, 20s, 40s, 80s), give up after `_MAX_RESTART_RETRIES` (5) and mark `crashed` (main agent is notified)
-  - main agent -> **fatal** errors terminate the supervisor; **transient** network errors (`ConnectionError`, `TimeoutError`, `TelegramNetworkError`, `TelegramServerError`) retry **indefinitely** with capped backoff (5, 10, 20, 40, 60, 60, … s), so an early-startup network blip cannot take down the whole service. Fatal transport errors such as `TelegramUnauthorizedError` (bad token) and `TelegramConflictError` (double polling) still terminate.
-
-## Sub-agent config (`agents.json`)
-
-Minimal entry:
-
-```json
-{
-  "name": "coder",
-  "telegram_token": "123456:ABC...",
-  "allowed_user_ids": [12345678],
-  "allowed_group_ids": [],
-  "provider": "codex",
-  "model": "o3"
-}
-```
-
-Merge behavior:
-
-- base: main `AgentConfig`
-- override: non-null `SubAgentConfig` fields
-- always forced:
-  - `ductor_home=~/.ductor/agents/<name>/`
-  - sub-agent `telegram_token`, `allowed_user_ids`, `allowed_group_ids`
-  - `api.enabled=false` unless explicitly provided for sub-agent
-
-## Shared vs isolated
-
-Isolated per sub-agent:
-
-- transport credentials and auth (Telegram token or Matrix account)
-- workspace and files under `~/.ductor/agents/<name>/`
-- `sessions.json`, `named_sessions.json`, cron/webhook state
-
-Shared across process:
-
-- `InterAgentBus`
-- `InternalAgentAPI`
-- optional shared `TaskHub`
-- central log file (`~/.ductor/logs/agent.log`)
-- shared knowledge source (`~/.ductor/SHAREDMEMORY.md`)
-
-## Inter-agent communication
-
-### In-memory bus
-
-- sync: waits for target response (`send`)
-- async: returns task ID immediately (`send_async`)
-
-Recipient processing uses deterministic scoped session `ia.<sender-slug>.t<topic>.x<hash>`, or legacy `ia-<sender>` without source context.
-
-Async send metadata currently supports:
-
-- `new_session`
-- `summary`
-- `chat_id` / `topic_id` for result routing back to the correct Telegram topic
-- `reply_to` to deliver the final async result to a specific agent instead of the sender field
-- `silent` to suppress the recipient-side "async task received" notification
-
-Provider-switch safeguard:
-
-- if the recipient provider changed since the prior scoped or legacy inter-agent session, the old session is ended and recreated
-- provider-switch notice is surfaced back to sender side
-- when `reply_to` is set, async result handler lookup uses that agent name instead of `sender`
-- recipient notifications are skipped when `silent=true` or `reply_to` is set
-
-### Local HTTP bridge for tool scripts
-
-`InternalAgentAPI` runs on `config.interagent_port` (default `8799`):
-
-- host mode: `127.0.0.1:<port>`
-- Docker mode: `0.0.0.0:<port>`
-
-Inter-agent endpoints:
-
-- `POST /interagent/send`
-- `POST /interagent/send_async`
-- `GET /interagent/agents`
-- `GET /interagent/health`
-
-`POST /interagent/send_async` accepts the same routing fields as `AsyncSendOptions`, including `reply_to` and `silent`.
-
-Task endpoints (shared hub):
-
-- `POST /tasks/create`
-- `POST /tasks/resume`
-- `POST /tasks/ask_parent`
-- `GET /tasks/list`
-- `POST /tasks/cancel`
-- `POST /tasks/delete`
-
-Ownership checks apply for resume/cancel/delete when `from=<agent>` is present.
-
-`POST /tasks/create` also accepts `priority=interactive|background|batch`.
-
-## TaskHub integration
-
-When enabled, supervisor wires each stack into shared `TaskHub`:
-
-- per-agent CLI service
-- per-agent paths (`tasks_dir`)
-- task result callback
-- task question callback
-- agent primary chat ID mapping
-
-This enables task submission from any agent while preserving owner routing.
-
-Priority behavior is shared across agents:
-
-- `interactive` bypasses the per-chat concurrency cap
-- `background` is the default
-- `batch` keeps the same cap semantics as `background` but documents low-urgency work explicitly
-
-## Shared knowledge sync
-
-`SharedKnowledgeSync` watches `~/.ductor/SHAREDMEMORY.md` and mirrors content into each agent's `MAINMEMORY.md` block.
-
-Legacy HTML marker format is migrated to current block markers when rewritten.
-
-## Chat and CLI commands
-
-Main-agent chat commands:
-
-- Telegram: `/agents`, `/agent_start <name>`, `/agent_stop <name>`, `/agent_restart <name>`
-- Matrix: `!agents`, `!agent_start <name>`, `!agent_stop <name>`, `!agent_restart <name>` (`/` prefix also works)
-
-CLI:
-
-- `ductor agents`
-- `ductor agents list`
-- `ductor agents add <name>`
-- `ductor agents remove <name>`
-
-`ductor agents list` fetches live health from internal API when main bot is running.
-
-Important CLI nuance:
-
-- `ductor agents add <name>` currently prompts for Telegram token/user/group data only.
-- Matrix sub-agents are supported by the runtime and merge logic, but are created via manual `agents.json` editing or the bundled `create_agent.py --transport matrix` tool script.
+[Bot guides](README.md) · [Restart behavior](supervisor.md) · [Workspace](workspace.md)

@@ -1,99 +1,56 @@
-# files/
+# Send, retrieve and manage files
 
-Shared transport-agnostic file helpers used by Telegram, Matrix, and direct API paths.
+Use a normal attachment when you want the agent to read a document. Use
+the private [file manager](operators.md#private-telegram-file-management)
+when you want a file saved in an approved project without asking the model.
 
-## Files
+## Where incoming files go
 
-- `files/allowed_roots.py`: `resolve_allowed_roots(file_access, workspace)`
-- `files/tags.py`: file-tag parsing, MIME detection, media classification
-- `files/storage.py`: filename sanitization + destination generation
-- `files/prompt.py`: incoming-file prompt builder (`MediaInfo`, `build_media_prompt`)
-- `files/image_processor.py`: incoming image resize and format conversion
+| Source | Directory under `workspace/` |
+| --- | --- |
+| Telegram attachment | `telegram_files/YYYY-MM-DD/` |
+| Matrix media | `matrix_files/YYYY-MM-DD/` |
+| API upload | `api_files/YYYY-MM-DD/` |
+| Generated output intended for the user | `output_to_user/` |
 
-## Purpose
+Ordinary uploads receive a sanitized name and a date-based destination.
+A media prompt tells the agent where the file was stored and includes
+the caption when supplied. Images may be resized or converted. The default
+image settings specify a 2,000-pixel maximum dimension, WebP output and
+quality 85. Keep an original outside the [cleanup directories](cleanup.md)
+if exact bytes matter.
 
-Centralize file logic so Telegram, Matrix, and API use identical behavior for:
+## Sending a file back
 
-- `<file:...>` parsing
-- MIME/type detection
-- safe upload/download path handling
-- incoming media prompt construction
+A response can contain a file directive such as
+`<file:/absolute/path/to/report.pdf>`. The transport extracts the path and
+attempts delivery. File paths and media captions can reveal information
+about the host. Only send intended output.
 
-## Core helpers
+| `file_access` | Scope |
+| --- | --- |
+| `workspace` | This agent's workspace. |
+| `home` | The bot user's home directory. |
+| `all` | No root restriction. This is the default. |
+| Other values | Fall back to the workspace. |
 
-### `resolve_allowed_roots(...)`
+The same choice affects API downloads. It does not grant Telegram management
+permissions or limit which files an agent can access through its own tools.
 
-Maps `file_access` to allowed roots:
+## Browse safely
 
-- `all` -> unrestricted (`None`)
-- `home` -> `[Path.home()]`
-- `workspace` -> `[workspace]`
-- unknown -> `[workspace]` fallback (restrictive)
+`/files` and `/showfiles` open a read-only directory listing by default.
+An explicitly configured operator can use the private main bot chat to
+review, transfer or manage project files. Each approval expires after two
+minutes. See [operator setup and limits](operators.md#private-telegram-file-management).
 
-### `sanitize_filename(name)`
+## Troubleshoot a missing attachment
 
-- strips separators/unsafe chars
-- normalizes repeated separators
-- truncates long names
-- fallback `"file"`
+Check that the file exists, that the bot user can read it and that its
+resolved path is inside the allowed roots. For a group download error,
+inspect `group_media_error_notify`. For an older file, check retention.
+[Storage](../../ductor_bot/files/storage.py) chooses a destination and
+[`guess_mime`](../../ductor_bot/files/tags.py) looks at content before the
+extension.
 
-### `prepare_destination(base_dir, file_name)`
-
-- uses date folder `YYYY-MM-DD`
-- creates directories as needed
-- de-duplicates via `_1`, `_2`, ... suffix
-
-### `tags` helpers
-
-- parse `<file:...>` tags and file URIs
-- normalize Windows path variants
-- detect MIME via `filetype` with extension fallback
-- classify media as `photo|audio|video|document`
-
-### `build_media_prompt(info, workspace, transport=...)`
-
-Builds standardized `[INCOMING FILE]` prompt blocks for agent input.
-
-Current prompt behavior:
-
-- points agents at `tools/media_tools/CLAUDE.md` for file-handling instructions
-- audio/voice files point to `tools/media_tools/transcribe_audio.py --file ...`
-- video files point to `tools/media_tools/process_video.py --file ...`
-- paths are rewritten relative to the workspace when possible so the same prompt works on host and in Docker
-
-### Image processing (`image_processor.py`)
-
-`process_image(path, *, max_dimension, output_format, quality)` resizes and converts incoming images:
-
-- images exceeding `max_dimension` (default 2000px) are proportionally resized using Lanczos resampling
-- output is converted to the target format (default WebP) with configurable quality (default 85)
-- animated formats (GIF, APNG) are skipped and returned as-is
-- images already at or below the size limit and in the target format are returned unchanged
-- on any processing error, the original file is used as fallback (non-fatal)
-
-Configuration is driven by `config.image` (`ImageConfig`): `max_dimension`, `output_format`, `quality`.
-
-External transcription hand-off:
-
-- `config.transcription.audio_command` is exported to CLI subprocesses as `DUCTOR_TRANSCRIBE_COMMAND`
-- `config.transcription.video_command` is exported as `DUCTOR_VIDEO_TRANSCRIBE_COMMAND`
-- the bundled `tools/media_tools/transcribe_audio.py` and `process_video.py` scripts consume those env vars when present and otherwise fall back to built-in behavior
-
-Applied across all transports:
-
-- Telegram: `messenger/telegram/media.py`
-- Matrix: `messenger/matrix/media.py`
-- API: `api/server.py` (upload endpoint)
-
-## Integration points
-
-- Telegram media ingest/send: `messenger/telegram/media.py`, `messenger/telegram/sender.py`, `messenger/telegram/app.py`
-- Matrix media ingest: `messenger/matrix/media.py`, `messenger/matrix/bot.py`
-- API upload/download and file-ref extraction: `api/server.py`
-- API startup file-context wiring: `orchestrator/lifecycle.py`
-
-## Runtime paths
-
-- Telegram uploads: `~/.ductor/workspace/telegram_files/YYYY-MM-DD/`
-- Matrix uploads: `~/.ductor/workspace/matrix_files/YYYY-MM-DD/`
-- API uploads: `~/.ductor/workspace/api_files/YYYY-MM-DD/`
+[Bot guides](README.md) · [Telegram](bot.md) · [Direct API](api.md)

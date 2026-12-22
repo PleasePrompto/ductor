@@ -1,101 +1,51 @@
-# heartbeat/
+# Check an active conversation periodically
 
-Periodic proactive check loop for active sessions.
+Enable `heartbeat.enabled` when you want the agent to revisit an ongoing
+conversation and report an important change. For a check that should run
+without an active conversation, use a [scheduled job](cron.md).
 
-## Files
+Heartbeats are off by default. When enabled, Ductor checks the private chats
+in `allowed_user_ids` every 30 minutes. By default it skips 21:00 through
+07:59 in `user_timezone` and waits at least five minutes after recent
+activity. Each check can use provider tokens, even if no message appears.
 
-- `heartbeat/observer.py`: `HeartbeatObserver` loop lifecycle + gating
+## Add a forum topic
 
-## Public API (`HeartbeatObserver`)
-
-- `set_result_handler(handler)`
-- `set_heartbeat_handler(handler)`
-- `set_busy_check(check)`
-- `set_stale_cleanup(cleanup)`
-- `set_chat_validator(validator)`
-- `start()`
-- `stop()`
-
-Helper:
-
-- `utils/quiet_hours.py::check_quiet_hour(...)` is the primary runtime helper used by the observer
-- `utils/quiet_hours.py::is_quiet_hour(...)` remains the lower-level predicate
-
-## Runtime flow
-
-1. observer loop sleeps `interval_minutes`
-2. skip full cycle during quiet hours (`user_timezone`)
-3. per allowed user chat:
-   - skip when busy check is true
-   - execute heartbeat handler
-   - deliver only non-empty results
-
-`set_stale_cleanup(...)` is called before tick processing and is wired to `ProcessRegistry.kill_stale(...)`.
-
-## Orchestrator contract
-
-Observer delegates heartbeats to `Orchestrator.handle_heartbeat(...)` (`heartbeat_flow`):
-
-- read-only active session lookup
-- requires existing resumable session
-- provider-match enforcement
-- cooldown enforcement via `session.last_active`
-- ACK-token suppression
-- session metrics update only for non-ACK responses
-
-## Delivery model
-
-Heartbeat results are wrapped as envelopes and delivered through `MessageBus` -> active transport adapters (`TelegramTransport` / `MatrixTransport`).
-
-No direct `TelegramBot._on_heartbeat_result` callback path exists anymore.
-
-## Per-target configuration (`group_targets`)
-
-In addition to iterating `allowed_user_ids` (private chats), the observer supports explicit group/topic targets via `heartbeat.group_targets`. Each target is a `HeartbeatTarget` entry specifying a `chat_id` and optional `topic_id`.
-
-### Per-target overrides
-
-Each `HeartbeatTarget` can override global heartbeat settings. Unset fields fall back to the global `HeartbeatConfig` values:
-
-- `prompt` -- custom heartbeat prompt for this target
-- `ack_token` -- custom suppression token
-- `interval_minutes` -- independent tick interval (checked separately from the global loop)
-- `quiet_start` / `quiet_end` -- per-target quiet hours
-
-Settings are resolved at tick time via `_resolve_target_settings(target)`.
-
-### Target validation
-
-Group targets are validated before each heartbeat tick using `set_chat_validator(validator)`. The validator checks whether the bot can still access the target chat (e.g. via Telegram `getChat` API).
-
-Validation results are cached with a 1-hour TTL (`_VALIDATION_TTL = 3600`). Invalid targets are skipped silently until the cache expires and re-validation succeeds.
-
-User targets (`allowed_user_ids`) are not validated -- only `group_targets` entries go through this check.
-
-### Config example
+Replace the example IDs with an accessible group and an existing topic.
+Everyone who can read the group can read the alert. This example keeps the
+private checks and adds an hourly topic check.
 
 ```json
 {
   "heartbeat": {
     "enabled": true,
-    "interval_minutes": 30,
-    "prompt": "Global heartbeat prompt...",
-    "ack_token": "HEARTBEAT_OK",
-    "quiet_start": 21,
-    "quiet_end": 8,
     "group_targets": [
       {
+        "transport": "tg",
         "chat_id": -1001234567890,
         "topic_id": 42,
-        "prompt": "Custom prompt for this group topic",
-        "interval_minutes": 60
-      },
-      {
-        "chat_id": -1009876543210
+        "interval_minutes": 60,
+        "prompt": "Report new blockers only. Otherwise reply HEARTBEAT_OK."
       }
     ]
   }
 }
 ```
 
-The first target overrides `prompt` and `interval_minutes`; the second uses all global defaults.
+A target can override `prompt`, `ack_token`, `interval_minutes`,
+`quiet_start` and `quiet_end`. An explicit interval uses a separate loop.
+Targets on the shared loop also observe the global quiet hours. Restart
+after adding loops. Set a target's `enabled` to `false` to pause it.
+
+## If there is no alert
+
+- Send an ordinary message in the target chat or topic first. The check
+  needs a resumable session for the matching provider. Busy chats and
+  conversations inside `cooldown_minutes` are skipped.
+- Check time zones, access and the exact topic ID. When a chat validator is
+  available, successful group access checks are cached for one hour.
+- An empty response or the acknowledgement token (default `HEARTBEAT_OK`)
+  stays silent. The acknowledgement leaves the activity timestamp unchanged.
+  An alert updates the session and goes through the [message bus](bus.md).
+
+[Bot guides](README.md) · [Conversation state](session.md) · [Heartbeat observer](../../ductor_bot/heartbeat/observer.py)
