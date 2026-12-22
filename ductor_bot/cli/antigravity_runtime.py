@@ -3,19 +3,8 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
-
-_SANDBOX_ENV_KEYS = frozenset({"CODEX_SANDBOX_NETWORK_DISABLED"})
-
-
-def antigravity_process_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
-    """Return a host environment suitable for the official ``agy`` CLI."""
-    env = dict(os.environ if base_env is None else base_env)
-    for key in _SANDBOX_ENV_KEYS:
-        env.pop(key, None)
-    return env
 
 
 def configured_antigravity_models(home: Path | None = None) -> tuple[str, ...]:

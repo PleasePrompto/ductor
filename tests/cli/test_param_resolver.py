@@ -139,11 +139,11 @@ def test_resolve_rejects_unsupported_task_provider(
 ) -> None:
     """Cron/webhook one-shot execution supports only explicit task providers."""
     overrides = TaskOverrides(
-        provider="antigravity",
-        model="antigravity-default",
+        provider="unknown",
+        model="unknown",
     )
 
-    with pytest.raises(DuctorError, match="Unsupported task provider: antigravity"):
+    with pytest.raises(DuctorError, match="Unsupported task provider: unknown"):
         resolve_cli_config(base_config, codex_cache, task_overrides=overrides)
 
 

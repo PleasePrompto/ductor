@@ -22,7 +22,7 @@ from ductor_bot.config import (
 )
 
 _TASK_PROVIDERS: frozenset[str] = frozenset(
-    {"claude", "codex", "gemini", "grok", "opencode", "omp"}
+    {"claude", "codex", "gemini", "grok", "opencode", "omp", "antigravity"}
 )
 
 
@@ -179,6 +179,8 @@ def resolve_cli_config(
     # 1. Resolve provider
     provider = overrides.provider or base_config.provider
     _validate_task_provider(provider)
+    if provider == "antigravity" and base_config.docker.enabled:
+        raise DuctorError("Antigravity automation requires a host installation")
 
     # 2. Resolve model
     model = overrides.model or base_config.model
@@ -234,7 +236,19 @@ def _validate_task_model(provider: str, model: str, codex_cache: CodexModelCache
             raise DuctorError(msg)
     elif provider == "gemini":
         _validate_gemini_model(model)
-    elif provider == "grok":
+    elif provider in {"grok", "antigravity", "opencode"}:
+        _validate_discovered_model(provider, model)
+    else:  # Codex is the remaining validated task provider.
+        if codex_cache is None:
+            msg = "Codex cache is required for Codex model validation"
+            raise DuctorError(msg)
+        if not codex_cache.validate_model(model):
+            msg = f"Invalid Codex model: {model}"
+            raise DuctorError(msg)
+
+
+def _validate_discovered_model(provider: str, model: str) -> None:
+    if provider == "grok":
         from ductor_bot.config import get_grok_models
 
         known = GROK_MODELS | get_grok_models()
@@ -243,6 +257,11 @@ def _validate_task_model(provider: str, model: str, codex_cache: CodexModelCache
                 f"Invalid Grok model: {model}. Must be one of {sorted(known)} or a grok-* model ID"
             )
             raise DuctorError(msg)
+    elif provider == "antigravity":
+        from ductor_bot.config import ANTIGRAVITY_MODELS, get_antigravity_models
+
+        if model not in ANTIGRAVITY_MODELS | get_antigravity_models():
+            raise DuctorError("Choose antigravity-default or an installed AGY model")
     elif provider == "opencode":
         from ductor_bot.config import get_opencode_models
 
@@ -252,11 +271,4 @@ def _validate_task_model(provider: str, model: str, codex_cache: CodexModelCache
                 f"Invalid OpenCode model: {model}. Must be one of {sorted(known)} "
                 "or a <provider>/<model> ID"
             )
-            raise DuctorError(msg)
-    else:  # Codex is the remaining validated task provider.
-        if codex_cache is None:
-            msg = "Codex cache is required for Codex model validation"
-            raise DuctorError(msg)
-        if not codex_cache.validate_model(model):
-            msg = f"Invalid Codex model: {model}"
             raise DuctorError(msg)

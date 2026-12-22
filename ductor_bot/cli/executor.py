@@ -211,7 +211,6 @@ async def _stream_with_timeout(
                 if not line_bytes:
                     break
                 line = line_bytes.decode(errors="replace").rstrip()
-                logger.debug("Stream line: %s", line[:120])
                 async for event in line_handler(line):
                     yield event
 
@@ -241,7 +240,6 @@ async def _stream_with_controller(
                             return  # EOF
                         tc.record_activity()
                         line = line_bytes.decode(errors="replace").rstrip()
-                        logger.debug("Stream line: %s", line[:120])
                         async for event in line_handler(line):
                             yield event
             except TimeoutError:

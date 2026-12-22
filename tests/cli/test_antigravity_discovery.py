@@ -12,7 +12,6 @@ import pytest
 from ductor_bot.cli.antigravity_cache import _FALLBACK_ANTIGRAVITY_MODELS, AntigravityModelCache
 from ductor_bot.cli.antigravity_discovery import _parse_models, discover_antigravity_models
 from ductor_bot.cli.antigravity_runtime import (
-    antigravity_process_env,
     configured_antigravity_models,
 )
 from ductor_bot.config import (
@@ -61,16 +60,12 @@ async def test_discover_returns_models_on_success() -> None:
             "ductor_bot.cli.antigravity_discovery.asyncio.create_subprocess_exec",
             return_value=_mock_proc(_SAMPLE_OUTPUT.encode()),
         ) as create_process,
-        patch(
-            "ductor_bot.cli.antigravity_discovery.antigravity_process_env",
-            return_value={"HOME": "host"},
-        ),
     ):
         models = await discover_antigravity_models()
 
     assert models[0] == "Gemini 3.5 Flash (Medium)"
     assert len(models) == 3
-    assert create_process.call_args.kwargs["env"] == {"HOME": "host"}
+    assert "env" not in create_process.call_args.kwargs
 
 
 async def test_discover_returns_empty_on_nonzero_exit() -> None:
@@ -132,17 +127,6 @@ def test_discovers_model_from_official_settings(tmp_path: Path) -> None:
     )
 
     assert configured_antigravity_models(tmp_path) == ("Claude Opus 4.6 (Thinking)",)
-
-
-def test_process_env_removes_codex_sandbox_flag() -> None:
-    env = antigravity_process_env(
-        {
-            "HOME": "host",
-            "CODEX_SANDBOX_NETWORK_DISABLED": "1",
-        }
-    )
-
-    assert env == {"HOME": "host"}
 
 
 def test_runtime_display_name_routes_to_antigravity() -> None:

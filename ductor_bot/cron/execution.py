@@ -13,6 +13,8 @@ from pathlib import Path
 from shutil import which
 
 from ductor_bot.claude_accounts import claude_account_env
+from ductor_bot.cli.antigravity_events import agy_input, parse_agy_result
+from ductor_bot.cli.antigravity_provider import agy_command
 from ductor_bot.cli.codex_events import parse_codex_jsonl
 from ductor_bot.cli.gemini_events import parse_gemini_json
 from ductor_bot.cli.gemini_utils import find_gemini_cli
@@ -20,6 +22,7 @@ from ductor_bot.cli.grok_events import parse_grok_json
 from ductor_bot.cli.omp_provider import omp_command, parse_omp_result
 from ductor_bot.cli.opencode_events import parse_opencode_json
 from ductor_bot.cli.param_resolver import TaskExecutionConfig
+from ductor_bot.cli.types import CLIResponse
 from ductor_bot.infra.env_secrets import clear_inherited_routing
 from ductor_bot.infra.platform import CREATION_FLAGS as _CREATION_FLAGS
 from ductor_bot.infra.process_tree import force_kill_process_tree
@@ -114,24 +117,30 @@ def parse_grok_result(stdout: bytes) -> str:
     return raw[:2000]
 
 
-def parse_opencode_result(stdout: bytes) -> str:
-    """Extract result text from opencode CLI NDJSON output."""
-    if not stdout:
-        return ""
-    raw = stdout.decode(errors="replace").strip()
-    if not raw:
-        return ""
-    text, _session_id, _usage, _model_usage, _turns, _is_error, _cost = parse_opencode_json(raw)
-    if text:
-        return text
-    return raw[:2000]
+def _opencode_turn(stdout: bytes, code: int | None) -> CLIResponse:
+    text, _, _, _, _, failed, _ = parse_opencode_json(stdout.decode(errors="replace").strip())
+    if code != 0 or failed or not text:
+        return CLIResponse(is_error=True, result="OpenCode did not complete this task.")
+    return CLIResponse(result=text)
+
+
+def _structured_result(
+    provider: str,
+    stdout: bytes,
+    code: int | None,
+    session_id: str | None,
+) -> CLIResponse:
+    if provider == "omp":
+        return parse_omp_result(stdout, code, session_id or "")
+    if provider == "antigravity":
+        return parse_agy_result(stdout, code)
+    return _opencode_turn(stdout, code)
 
 
 def parse_result(provider: str, stdout: bytes) -> str:
     """Extract result text from provider-specific CLI output."""
-    if provider == "omp":
-        # OMP output needs the session ID bound to its launch, verified in execute_one_shot.
-        return ""
+    if provider in ("omp", "opencode", "antigravity"):
+        return _structured_result(provider, stdout, 0, None).result if provider != "omp" else ""
     parser = _RESULT_PARSERS.get(provider, parse_claude_result)
     return parser(stdout)
 
@@ -267,6 +276,16 @@ def _build_opencode_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneSho
     return OneShotCommand(cmd=cmd, stdin_input=prompt.encode())
 
 
+def _build_agy_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneShotCommand | None:
+    cli = which("agy")
+    if not cli:
+        return None
+    cmd = agy_command(
+        cli, exec_config.model, exec_config.cli_parameters, exec_config.permission_mode
+    )
+    return OneShotCommand(cmd=cmd, stdin_input=agy_input(prompt).encode())
+
+
 def _build_omp_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneShotCommand | None:
     cli = which("omp")
     if not cli or exec_config.cli_parameters:
@@ -284,6 +303,7 @@ _CMD_BUILDERS: dict[str, _CmdBuilder] = {
     "codex": _build_codex_cmd,
     "grok": _build_grok_cmd,
     "opencode": _build_opencode_cmd,
+    "antigravity": _build_agy_cmd,
     "omp": _build_omp_cmd,
 }
 
@@ -292,7 +312,6 @@ _RESULT_PARSERS: dict[str, _ResultParser] = {
     "gemini": parse_gemini_result,
     "codex": parse_codex_result,
     "grok": parse_grok_result,
-    "opencode": parse_opencode_result,
 }
 
 
@@ -353,12 +372,12 @@ async def execute_one_shot(
             await proc.wait()
             raise
 
-        if provider == "omp":
-            parsed = parse_omp_result(stdout, proc.returncode, one_shot.omp_session_id or "")
+        if provider in ("omp", "opencode", "antigravity"):
+            parsed = _structured_result(provider, stdout, proc.returncode, one_shot.omp_session_id)
             stdout = stderr = b""
             if not timed_out:
                 return OneShotExecutionResult(
-                    status="error:omp" if parsed.is_error else "success",
+                    status=f"error:{provider}" if parsed.is_error else "success",
                     result_text=parsed.result,
                     stdout=stdout,
                     stderr=stderr,
