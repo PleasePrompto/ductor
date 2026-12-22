@@ -120,7 +120,8 @@ Worker failure leaves the topic unavailable. No request runs as the bot user.
 3. Install the same Ductor wheel and a trusted Claude Code binary in
    root-controlled locations. The [systemd template](../systemd/ductor-topic@.service)
    assumes `/usr/bin/python3 -I` can import the installed wheel and that the CLI
-   is at `/usr/local/bin/claude`. Adjust `ExecStart` for a dedicated root-owned
+   is at `/usr/local/bin/claude`. The resolved binary and every parent directory
+   must be root-owned with no group or world write access. Adjust `ExecStart` for a dedicated root-owned
    Python environment or other installation paths. The CLI must support
    [the worker's safe mode and tool controls](../../ductor_bot/topic_worker.py).
    Unsupported options cause requests to fail.
