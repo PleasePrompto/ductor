@@ -16,3 +16,8 @@ requires a separate opt-in with `file_management_enabled`.
 
 Ordinary installations can keep `telegram_operator_ids` empty and leave host
 management features off.
+
+For existing installations with no operators configured, allowlisted users
+can still use `/upgrade` and `/restart` in their own private chat with the main
+bot. Group upgrade notifications contain no buttons. Upgrade actions must
+come from a button displayed by the main bot in that same private chat.

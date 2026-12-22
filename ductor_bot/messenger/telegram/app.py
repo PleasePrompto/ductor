@@ -14,12 +14,10 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandStart
-from aiogram.types import BotCommand, ChatMemberUpdated, FSInputFile, ReplyParameters
+from aiogram.types import ChatMemberUpdated, FSInputFile, ReplyParameters
 
 from ductor_bot.bus.bus import MessageBus
 from ductor_bot.bus.lock_pool import LockPool
-from ductor_bot.commands import BOT_COMMANDS as _COMMAND_DEFS
-from ductor_bot.commands import MULTIAGENT_SUB_COMMANDS as _MA_SUB_DEFS
 from ductor_bot.config import AgentConfig
 from ductor_bot.files.allowed_roots import resolve_allowed_roots
 from ductor_bot.i18n import t
@@ -57,6 +55,16 @@ from ductor_bot.messenger.telegram.media import (
     resolve_media_text,
     should_drop_in_group,
 )
+from ductor_bot.messenger.telegram.menu import (
+    CAPTION_LIMIT,
+    GITHUB_URL,
+    handle_menu_callback,
+    help_keyboard,
+    help_text,
+    menu_keyboard,
+    menu_text,
+    picker_commands,
+)
 from ductor_bot.messenger.telegram.message_dispatch import (
     NonStreamingDispatch,
     StreamingDispatch,
@@ -68,6 +76,7 @@ from ductor_bot.messenger.telegram.middleware import (
     AuthMiddleware,
     SequentialMiddleware,
 )
+from ductor_bot.messenger.telegram.permissions import can_maintain, is_maintenance_command
 from ductor_bot.messenger.telegram.polling import TelegramSession
 from ductor_bot.messenger.telegram.rich_message import rich_message_to_text
 from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
@@ -81,7 +90,6 @@ from ductor_bot.messenger.telegram.topic import (
 )
 from ductor_bot.messenger.telegram.typing import TypingContext as _TypingContext
 from ductor_bot.messenger.telegram.welcome import (
-    build_welcome_keyboard,
     build_welcome_text,
     get_welcome_button_label,
     is_welcome_callback,
@@ -101,52 +109,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _WELCOME_IMAGE = Path(__file__).resolve().parent / "ductor_images" / "welcome.png"
-_CAPTION_LIMIT = 1024
 
 # Backward-compatible patch points used by tests.
 TypingContext = _TypingContext
 send_files_from_text = _send_files_from_text
-
-_BOT_COMMANDS: list[BotCommand] = [
-    BotCommand(command=cmd, description=desc) for cmd, desc in _COMMAND_DEFS
-]
-
-_CMD_DESC: dict[str, str] = {**dict(_COMMAND_DEFS), **dict(_MA_SUB_DEFS)}
-
-
-def _rebuild_commands() -> None:
-    """Rebuild module-level command lists from current translations."""
-    global _BOT_COMMANDS  # noqa: PLW0603
-    from ductor_bot.commands import get_bot_commands, get_multiagent_sub_commands
-
-    cmd_defs = get_bot_commands()
-    ma_defs = get_multiagent_sub_commands()
-    _BOT_COMMANDS = [BotCommand(command=cmd, description=desc) for cmd, desc in cmd_defs]
-    _CMD_DESC.clear()
-    _CMD_DESC.update({**dict(cmd_defs), **dict(ma_defs)})
-
-
-def _help_line(command: str) -> str:
-    """Return one command line for the help panel."""
-    description = _CMD_DESC.get(command, "")
-    return f"/{command} -- {description}" if description else f"/{command}"
-
-
-def _build_help_text() -> str:
-    return fmt(
-        t("help.header"),
-        SEP,
-        f"{t('help.cat_daily')}\n{_help_line('new')}\n{_help_line('reset')}\n{_help_line('stop')}\n"
-        f"{_help_line('interrupt')}\n{_help_line('stop_all')}\n"
-        f"{_help_line('model')}\n{_help_line('effort')}\n{_help_line('status')}\n{_help_line('memory')}",
-        f"{t('help.cat_automation')}\n{_help_line('session')}\n{_help_line('tasks')}\n{_help_line('cron')}",
-        f"{t('help.cat_multiagent')}\n{_help_line('agent_commands')}",
-        f"{t('help.cat_browse')}\n{_help_line('where')}\n{_help_line('leave')}\n"
-        f"{_help_line('showfiles')}\n{_help_line('info')}\n{_help_line('help')}",
-        f"{t('help.cat_maintenance')}\n{_help_line('diagnose')}\n{_help_line('upgrade')}\n{_help_line('restart')}",
-        SEP,
-        t("help.footer"),
-    )
 
 
 async def _cancel_task(task: asyncio.Task[None] | None) -> None:
@@ -366,8 +332,10 @@ class TelegramBot:
           * ``upgrade_targets`` empty (default) -> ``broadcast``.
           * ``upgrade_targets`` non-empty but every entry disabled -> explicit
             silence (no fallback).
-        ``opts`` (reply_markup, etc.) is preserved on each per-target send.
+        Only eligible private recipients receive action buttons.
         """
+        if self._agent_name != "main":
+            return
         configured = self._config.notifications.upgrade_targets
         if not configured:
             await self.broadcast(text, opts)
@@ -377,7 +345,11 @@ class TelegramBot:
             try:
                 assert target.chat_id is not None
                 target_opts = SendRichOpts(
-                    reply_markup=opts.reply_markup if opts else None,
+                    reply_markup=(
+                        opts.reply_markup
+                        if opts and target.chat_id in self._config.allowed_user_ids
+                        else None
+                    ),
                     allowed_roots=opts.allowed_roots if opts else None,
                     thread_id=target.topic_id,
                     reply_to_message_id=opts.reply_to_message_id if opts else None,
@@ -401,6 +373,7 @@ class TelegramBot:
     def _register_handlers(self) -> None:
         r = self._router
         r.message(CommandStart(ignore_case=True))(self._on_start)
+        r.message(Command("menu", ignore_case=True))(self._on_menu)
         r.message(Command("help", ignore_case=True))(self._on_help)
         r.message(Command("info", ignore_case=True))(self._on_info)
         r.message(Command("stop_all", ignore_case=True))(self._on_stop_all)
@@ -459,7 +432,6 @@ class TelegramBot:
             self._allowed_channels.update(config.allowed_channel_ids)
             logger.info("Auth hot-reloaded: allowed_channel_ids (%d)", len(self._allowed_channels))
         if "language" in hot:
-            _rebuild_commands()
             self._lang_sync_task = asyncio.create_task(self._sync_commands())
             logger.info("Language hot-reloaded: commands re-synced")
 
@@ -681,7 +653,7 @@ class TelegramBot:
 
         auth_results = await asyncio.to_thread(check_all_auth)
         text = build_welcome_text(user_name, auth_results, self._config)
-        keyboard = build_welcome_keyboard()
+        keyboard = menu_keyboard()
 
         sent_with_image = await self._send_welcome_image(
             chat_id, text, keyboard, message, thread_id=thread_id
@@ -712,7 +684,7 @@ class TelegramBot:
             return False
 
         html_caption: str | None = None
-        if len(text) <= _CAPTION_LIMIT:
+        if len(text) <= CAPTION_LIMIT:
             html_caption = markdown_to_telegram_html(text)
 
         try:
@@ -752,6 +724,17 @@ class TelegramBot:
         await self._show_welcome(message)
         await self._send_join_notification(message.chat.id)
 
+    async def _on_menu(self, message: Message) -> None:
+        """Show the active topic's shortcuts without taking the chat lock."""
+        if self._is_for_others(message) or (
+            self._config.group_mention_only and not self._is_addressed(message)
+        ):
+            return
+        await message.answer(
+            markdown_to_telegram_html(await menu_text(self, message)),
+            reply_markup=menu_keyboard(),
+        )
+
     async def _on_help(self, message: Message) -> None:
         """Handle /help: show command reference."""
         if self._is_for_others(message):
@@ -761,8 +744,12 @@ class TelegramBot:
         await send_rich(
             self._bot,
             message.chat.id,
-            _build_help_text(),
-            SendRichOpts(reply_to_message_id=message.message_id, thread_id=get_thread_id(message)),
+            help_text(),
+            SendRichOpts(
+                reply_to_message_id=message.message_id,
+                thread_id=get_thread_id(message),
+                reply_markup=help_keyboard(),
+            ),
         )
 
     async def _on_agent_commands(self, message: Message) -> None:
@@ -812,12 +799,10 @@ class TelegramBot:
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
-                    InlineKeyboardButton(
-                        text="GitHub", url="https://github.com/PleasePrompto/ductor"
-                    ),
+                    InlineKeyboardButton(text="GitHub", url=GITHUB_URL),
                     InlineKeyboardButton(
                         text="Changelog",
-                        url="https://github.com/PleasePrompto/ductor/releases",
+                        url=f"{GITHUB_URL}/releases",
                     ),
                 ],
                 [InlineKeyboardButton(text="PyPI", url="https://pypi.org/project/ductor/")],
@@ -882,6 +867,12 @@ class TelegramBot:
         text_lower: str,
     ) -> bool | None:
         """Handle commands that don't need the orchestrator. Returns True/None."""
+        if text_lower.startswith("/menu"):
+            await self._on_menu(message)
+            return True
+        if text_lower.startswith("/help"):
+            await self._on_help(message)
+            return True
         if text_lower.startswith("/where"):
             await self._handle_where(chat_id, message)
             return True
@@ -894,12 +885,7 @@ class TelegramBot:
         return None
 
     async def _on_quick_command(self, chat_id: int, message: Message) -> bool:
-        """Handle a read-only command without the sequential lock.
-
-        ``/model`` is special: when the chat is busy it returns an immediate
-        "agent is working" message; otherwise it acquires the lock for an
-        atomic model switch.
-        """
+        """Handle an immediate command without taking the chat lock."""
         if self._is_for_others(message) or (
             self._config.group_mention_only and not self._is_addressed(message)
         ):
@@ -910,14 +896,6 @@ class TelegramBot:
         direct = await self._dispatch_direct_command(chat_id, message, text_lower)
         if direct is not None or self._orchestrator is None:
             return direct or False
-
-        if text_lower.startswith(("/sessions", "/tasks")):
-            await handle_command(self._orchestrator, self._bot, message)
-            return True
-
-        if text_lower.startswith("/model"):
-            await handle_command(self._orchestrator, self._bot, message)
-            return True
 
         await handle_command(self._orchestrator, self._bot, message)
         return True
@@ -948,6 +926,10 @@ class TelegramBot:
         )
 
     async def _on_command(self, message: Message) -> None:
+        if is_maintenance_command(message.text or message.caption or "") and not can_maintain(
+            self._config, self._agent_name, message, message.from_user
+        ):
+            return
         if self._is_for_others(message):
             return
         if self._config.group_mention_only and not self._is_addressed(message):
@@ -1149,7 +1131,7 @@ class TelegramBot:
         await handle_command(self._orch, self._bot, message)
 
     async def _on_restart(self, message: Message) -> None:
-        if self._config.group_mention_only and not self._is_addressed(message):
+        if not can_maintain(self._config, self._agent_name, message, message.from_user):
             return
         from ductor_bot.infra.restart import write_restart_sentinel
 
@@ -1192,7 +1174,24 @@ class TelegramBot:
         key = get_session_key(msg)
         thread_id = get_thread_id(msg)
         set_log_context(operation="cb", chat_id=chat_id)
-        logger.info("Callback data=%s", data[:40])
+        if data.startswith("upg:"):
+            if (
+                can_maintain(self._config, self._agent_name, msg, callback.from_user)
+                and msg.from_user
+                and msg.from_user.id == self._bot.id
+                and msg.reply_markup
+                and any(
+                    button.callback_data == data and button.text != data
+                    for row in msg.reply_markup.inline_keyboard
+                    for button in row
+                )
+            ):
+                await self._handle_upgrade_callback(
+                    chat_id, msg.message_id, data, thread_id=thread_id
+                )
+            return
+        if is_maintenance_command(data) or await handle_menu_callback(self, msg, data):
+            return
 
         # Resolve display label before data gets rewritten
         display_label: str = data
@@ -1246,10 +1245,6 @@ class TelegramBot:
         chat_id = key.chat_id
         if data.startswith(MQ_PREFIX):
             await self._handle_queue_cancel(chat_id, data)
-            return True
-
-        if data.startswith("upg:"):
-            await self._handle_upgrade_callback(chat_id, message_id, data, thread_id=thread_id)
             return True
 
         from ductor_bot.orchestrator.selectors.session_selector import is_session_selector_callback
@@ -1385,7 +1380,7 @@ class TelegramBot:
 
     async def _on_message(self, message: Message) -> None:
         text = await self._resolve_text(message)
-        if text is None:
+        if text is None or is_maintenance_command(text):
             return
 
         key = get_session_key(message)
@@ -1609,7 +1604,7 @@ class TelegramBot:
     async def _sync_commands(self) -> None:
         from aiogram.types import BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats
 
-        desired = _BOT_COMMANDS
+        desired = picker_commands()
 
         # Clear legacy scoped commands (previous versions set per-scope lists).
         # Telegram keeps scoped commands independently — they must be deleted

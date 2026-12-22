@@ -41,6 +41,7 @@ def _make_bot(
     # Shim: construct TelegramBot without its heavy __init__ side effects.
     bot = app_module.TelegramBot.__new__(app_module.TelegramBot)
     bot._config = cfg
+    bot._agent_name = "main"
     bot._bot = MagicMock()
 
     notify_all_mock = AsyncMock()
@@ -151,7 +152,7 @@ async def test_notify_upgrade_uses_configured_targets(
     )
 
     # Simulate what the upgrade handler passes — a reply_markup.
-    opts = SendRichOpts(reply_markup=None)
+    opts = SendRichOpts(reply_markup=MagicMock())
     await bot.notify_upgrade("upgrade available", opts)
 
     broadcast.assert_not_called()
@@ -161,6 +162,7 @@ async def test_notify_upgrade_uses_configured_targets(
     target_opts = call.args[3]
     assert isinstance(target_opts, SendRichOpts)
     assert target_opts.thread_id == 42
+    assert target_opts.reply_markup is None
 
 
 async def test_notify_upgrade_falls_back_when_no_targets(

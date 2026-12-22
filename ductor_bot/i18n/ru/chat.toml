@@ -278,16 +278,26 @@ unknown_action = "Неизвестное действие. Список cron-з�
 
 # -- Приветствие (Telegram) ----------------------------------------------------
 
+[menu]
+home = "Меню"
+open = "Открыть меню"
+model = "Модель"
+effort = "Размышление"
+showfiles = "Файлы"
+status = "Статус"
+sessions = "Сессии"
+tasks = "Задачи"
+cron = "Расписание"
+help = "Помощь"
+close = "Закрыть"
+start = "Приветствие"
+where = "Список групп"
+leave = "Покинуть группу"
+
 [welcome]
 header = "**Добро пожаловать в ductor{name}!**"
-tagline = """\
-Деплой из кармана. Автоматизация с дивана.
-Claude Code, Codex и Gemini — прямо из Telegram."""
-hint_model = "/model — сменить модель"
-hint_info = "/info — документация"
-hint_help = "/help — все команды"
-
-no_auth = "CLI ещё не авторизован. Выполни `claude auth`, `codex auth` или авторизуйся в `gemini`."
+tagline = "Опиши задачу в чате. В /menu можно выбрать модель, открыть файлы или проверить ход работы."
+no_auth = "Войди в поддерживаемую CLI на сервере и снова отправь /start."
 auth_line = "{providers} авторизован.\nМодель: **{model}**"
 
 btn_know = "Давай познакомимся!"
@@ -312,7 +322,7 @@ prompt_who = """\
 [info]
 header = "**ductor**"
 version = "Версия: `{version}`"
-telegram_description = "ИИ-агенты для кода (Claude, Codex, Gemini) в Telegram.\nИменованные сессии, постоянная память, cron-задачи, вебхуки, стриминг."
+telegram_description = "Claude Code, Codex, Gemini, Antigravity и Grok Build в Telegram. В /menu можно управлять чатами, файлами и задачами по расписанию."
 matrix_description = "ИИ-агенты для кода (Claude, Codex, Gemini) в Matrix.\nИменованные сессии, постоянная память, cron-задачи, вебхуки, стриминг."
 slack_description = "ИИ-агенты для кода (Claude, Codex, Gemini) в Slack.\nИменованные сессии, постоянная память, cron-задачи, вебхуки, стриминг."
 

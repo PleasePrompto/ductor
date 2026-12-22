@@ -278,16 +278,26 @@ unknown_action = "Onbekende actie. Cronlijst is vernieuwd."
 
 # -- Welkom (Telegram) -------------------------------------------------------------
 
+[menu]
+home = "Menu"
+open = "Menu openen"
+model = "Model"
+effort = "Denkniveau"
+showfiles = "Bestanden"
+status = "Status"
+sessions = "Sessies"
+tasks = "Taken"
+cron = "Planning"
+help = "Hulp"
+close = "Sluiten"
+start = "Welkomstscherm"
+where = "Groepen tonen"
+leave = "Groep verlaten"
+
 [welcome]
 header = "**Welkom bij ductor{name}!**"
-tagline = """\
-Deploy vanuit je broekzak. Automatiseer vanaf de bank.
-Claude Code, Codex & Gemini — rechtstreeks via Telegram."""
-hint_model = "/model — modellen wisselen"
-hint_info = "/info — docs & links"
-hint_help = "/help — alle commando's"
-
-no_auth = "Nog geen CLI geauthenticeerd. Voer `claude auth`, `codex auth` uit, of authenticeer in `gemini` om te beginnen."
+tagline = "Geef je agent hier een opdracht. Kies via /menu een model, open bestanden of bekijk de voortgang."
+no_auth = "Meld je op de host aan bij een ondersteunde CLI en stuur opnieuw /start."
 auth_line = "{providers} geauthenticeerd.\nModel: **{model}**"
 
 btn_know = "Laten we elkaar leren kennen!"
@@ -312,7 +322,7 @@ Vraag me dan wie ik ben en waarmee ik hulp nodig heb."""
 [info]
 header = "**ductor**"
 version = "Versie: `{version}`"
-telegram_description = "AI-coding-agents (Claude, Codex, Gemini) op Telegram.\nBenoemde sessies, persistent geheugen, cronjobs, webhooks, live streaming."
+telegram_description = "Claude Code, Codex, Gemini, Antigravity en Grok Build in Telegram. Beheer chats, bestanden en geplande taken via /menu."
 matrix_description = "AI-coding-agents (Claude, Codex, Gemini) op Matrix.\nBenoemde sessies, persistent geheugen, cronjobs, webhooks, live streaming."
 slack_description = "AI-coding-agents (Claude, Codex, Gemini) op Slack.\nBenoemde sessies, persistent geheugen, cronjobs, webhooks, live streaming."
 

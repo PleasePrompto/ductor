@@ -279,16 +279,26 @@ unknown_action = "未知操作。已刷新定时任务列表。"
 
 # -- Welcome (Telegram) -------------------------------------------------------
 
+[menu]
+home = "菜单"
+open = "打开菜单"
+model = "模型"
+effort = "推理强度"
+showfiles = "文件"
+status = "状态"
+sessions = "会话"
+tasks = "任务"
+cron = "定时任务"
+help = "帮助"
+close = "关闭"
+start = "欢迎页"
+where = "查看群组"
+leave = "退出群组"
+
 [welcome]
 header = "**欢迎使用 ductor{name}！**"
-tagline = """\
-随时部署，随手自动化。
-Claude Code、Codex 与 Gemini —— 直接在 Telegram 里用。"""
-hint_model = "/model — 切换模型"
-hint_info = "/info — 文档与链接"
-hint_help = "/help — 全部命令"
-
-no_auth = "尚未登录任何 CLI。请运行 `claude auth`、`codex auth`，或在 `gemini` 中完成登录。"
+tagline = "直接在这里发送任务，或使用 /menu 选择模型、打开文件、查看进度。"
+no_auth = "请先在主机上登录受支持的 CLI，然后再次发送 /start。"
 auth_line = "{providers} 已认证。\n模型：**{model}**"
 
 btn_know = "先来认识一下！"
@@ -312,7 +322,7 @@ prompt_who = """\
 [info]
 header = "**ductor**"
 version = "版本：`{version}`"
-telegram_description = "在 Telegram 上使用 AI 编程智能体（Claude、Codex、Gemini）。\n命名会话、持久记忆、定时任务、Webhook、实时流式输出。"
+telegram_description = "在 Telegram 中使用 Claude Code、Codex、Gemini、Antigravity 和 Grok Build。通过 /menu 管理聊天、文件和定时任务。"
 matrix_description = "在 Matrix 上使用 AI 编程智能体（Claude、Codex、Gemini）。\n命名会话、持久记忆、定时任务、Webhook、实时流式输出。"
 slack_description = "在 Slack 上使用 AI 编程智能体（Claude、Codex、Gemini）。\n命名会话、持久记忆、定时任务、Webhook、实时流式输出。"
 

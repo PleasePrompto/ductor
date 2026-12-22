@@ -19,11 +19,26 @@ For shared messenger protocols and the transport registry, see
 - `messenger/telegram/file_browser.py`, `messenger/telegram/sender.py`, `messenger/telegram/media.py`, `messenger/telegram/welcome.py`, `messenger/telegram/formatting.py`, `messenger/telegram/typing.py`
 - `messenger/telegram/transport.py`: Telegram transport adapter for `MessageBus`
 
+## Telegram menu
+
+`/start` shows a welcome photo, provider status and a two-column inline menu.
+If Telegram rejects the caption, the same menu opens in a text message.
+`/menu` opens it directly in the current chat or topic, even during a running
+turn. Use **Help** to view the grouped command reference, **Menu** to return,
+and **Close** to remove the keyboard. Existing commands remain available by
+typing them. The Telegram command picker omits shortcuts already in the menu
+except for `/help`.
+
+`messenger/telegram/menu.py` handles `menu:` callbacks only for actions on the
+displayed bot keyboard. Selectors open in a separate message in the same topic.
+An unknown or stale menu action never becomes an agent prompt. Old `w:`
+buttons on earlier welcome messages still work.
+
 ## Command ownership
 
 Bot-level handlers:
 
-- `/start`, `/help`, `/info`, `/showfiles`, `/stop`, `/stop_all`, `/restart`, `/new`, `/reset`, `/session`, `/sessions`, `/tasks`, `/agent_commands`
+- `/start`, `/menu`, `/help`, `/info`, `/showfiles`, `/stop`, `/stop_all`, `/restart`, `/new`, `/reset`, `/session`, `/sessions`, `/tasks`, `/agent_commands`
 - main-agent only: `/agents`, `/agent_start`, `/agent_stop`, `/agent_restart`
 - hidden but supported: `/where`, `/leave` (not in Telegram command popup)
 
@@ -66,7 +81,7 @@ Flow order:
 
 Quick commands:
 
-- `/status`, `/memory`, `/cron`, `/diagnose`, `/model`, `/showfiles`, `/sessions`, `/tasks`, `/where`, `/leave`
+- `/menu`, `/help`, `/status`, `/memory`, `/cron`, `/diagnose`, `/model`, `/showfiles`, `/sessions`, `/tasks`, `/where`, `/leave`
 
 Queue APIs:
 
