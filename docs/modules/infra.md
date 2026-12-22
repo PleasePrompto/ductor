@@ -105,7 +105,7 @@ Centralised loading of user-defined API secrets from `~/.ductor/.env`.
 - standard dotenv syntax (comments, `export` prefix, single/double quotes)
 - loaded once per process and cached
 - injected at three points:
-  - `_build_subprocess_env()` in `executor.py` (host CLI execution)
+  - `build_subprocess_env()` in `executor.py` (host CLI execution)
   - `docker_wrap()` in `base.py` (`docker exec --env-file`)
   - `_start_container()` in `docker.py` (`docker run --env-file`)
 - existing environment variables are never overridden

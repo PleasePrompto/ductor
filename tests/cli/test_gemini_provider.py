@@ -171,6 +171,24 @@ class TestPrepareEnv:
 
         assert result == "/ductor/tmp/gemini_system_abc.md"
 
+    def test_project_cwd_uses_agent_environment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home = tmp_path / "agents" / "worker"
+        project = tmp_path / "project"
+        home.mkdir(parents=True)
+        project.mkdir()
+        (home / ".env").write_text("EXAMPLE_GEMINI_TEST_KEY=trusted")
+        (project / ".env").write_text("EXAMPLE_GEMINI_TEST_KEY=wrong")
+        monkeypatch.delenv("EXAMPLE_GEMINI_TEST_KEY", raising=False)
+        cli = _make_cli(
+            monkeypatch, working_dir=project, workspace=home / "workspace", agent_name="worker"
+        )
+        env = cli._prepare_env()
+        assert env["DUCTOR_HOME"] == str(home)
+        assert env["DUCTOR_SHARED_MEMORY_PATH"] == str(tmp_path / "SHAREDMEMORY.md")
+        assert env["EXAMPLE_GEMINI_TEST_KEY"] == "trusted"
+
     def test_injects_config_api_key_for_gemini_api_key_mode(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

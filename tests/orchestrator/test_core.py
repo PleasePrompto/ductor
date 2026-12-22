@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from ductor_bot.bus.bus import MessageBus
 from ductor_bot.cli.auth import AuthResult, AuthStatus
-from ductor_bot.cli.types import AgentResponse
+from ductor_bot.cli.executor import build_subprocess_env
+from ductor_bot.cli.types import AgentRequest, AgentResponse
 from ductor_bot.config import AgentConfig
 from ductor_bot.errors import CLIError, CronError, SessionError, StreamError, WorkspaceError
 from ductor_bot.orchestrator.core import NamedSessionRequest, Orchestrator
@@ -891,3 +893,60 @@ async def test_submit_named_session_keeps_valid_effort_for_claude(
         orch.submit_named_session(1, "go", req)
 
     assert captured["effort"] == "max"  # claude supports max
+
+
+def test_project_cwd_never_selects_runtime_home_or_secrets(
+    workspace: tuple[DuctorPaths, AgentConfig],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paths, config = workspace
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.delenv("DUCTOR_CWD_TEST", raising=False)
+    (project / ".env").write_text("DUCTOR_CWD_TEST=untrusted")
+    paths.env_file.write_text("DUCTOR_CWD_TEST=trusted")
+    config.project_roots = {"1:4": str(project)}
+    service = Orchestrator(config, paths)._cli_service
+    with patch("ductor_bot.cli.service.create_cli") as factory:
+        service._make_cli(AgentRequest(prompt="hi", chat_id=1, topic_id=4))
+
+    cli = factory.call_args.args[0]
+    assert cli.working_dir == str(project)
+    env = build_subprocess_env(cli)
+    assert env["DUCTOR_HOME"] == str(paths.ductor_home)
+    assert env["DUCTOR_SHARED_MEMORY_PATH"] == str(paths.ductor_home / "SHAREDMEMORY.md")
+    assert env["DUCTOR_CWD_TEST"] == "trusted"
+
+
+def test_default_cli_cwd_yields_to_topic_root_and_excludes_named_sessions(
+    workspace: tuple[DuctorPaths, AgentConfig],
+    tmp_path: Path,
+) -> None:
+    paths, _ = workspace
+    vault, topic = tmp_path / "vault", tmp_path / "topic"
+    vault.mkdir()
+    topic.mkdir()
+    config = AgentConfig(cli_cwd=str(vault), project_roots={"1:4": str(topic)})
+    orch = Orchestrator(config, paths)
+    request = AgentRequest(prompt="hi", chat_id=1)
+    assert orch._resolve_request_working_dir(request) == str(vault)
+    assert orch._resolve_request_working_dir(
+        AgentRequest(prompt="hi", chat_id=1, topic_id=4)
+    ) == str(topic)
+    assert (
+        orch._resolve_request_working_dir(
+            AgentRequest(prompt="hi", chat_id=1, process_label="ns:work")
+        )
+        is None
+    )
+
+
+def test_reload_preserves_subagent_runtime_identity(
+    workspace: tuple[DuctorPaths, AgentConfig],
+) -> None:
+    paths, config = workspace
+    orch = Orchestrator(config, paths, agent_name="worker", interagent_port=1234)
+    orch._on_config_hot_reload(config, {"model": "sonnet"})
+    assert orch._cli_service._config.agent_name == "worker"
+    assert orch._cli_service._config.interagent_port == 1234

@@ -80,6 +80,7 @@ Changes take effect on the next CLI invocation (mtime-based cache invalidation, 
 | `cli_timeout` | `float` | `1800.0` | Legacy/global timeout. Still used by cron/webhook `cron_task`, inter-agent turns, stale-process heartbeat cleanup, and as fallback for unknown timeout paths |
 | `reasoning_effort` | `str` | `"medium"` | Default reasoning effort for Claude (`--effort`) and Codex (`-c model_reasoning_effort`); per-session override via `/effort` |
 | `append_system_prompt_files` | `list[str]` | `[]` | Workspace-relative files appended to the system prompt on every agent-driven turn (chat, named sessions, inter-agent, tasks); paths escaping the workspace and files over 256 KiB are skipped |
+| `cli_cwd` | `str` or `null` | `null` | Default working directory for host CLI turns |
 | `project_roots` | `dict[str, str]` | `{}` | Per-topic working-directory override: maps a topic key to a directory the CLI runs in instead of the shared workspace (see below) |
 | `file_access` | `str` | `"all"` | File access scope (`all`, `home`, `workspace`) for file sends and API `GET /files`; unknown values fall back to workspace-only |
 | `gemini_api_key` | `str \| None` | `None` | Config fallback key injected for Gemini API-key mode |
@@ -122,6 +123,19 @@ transports in parallel and `transport` is auto-set to the first
 entry. A model validator normalizes both fields at load time so
 they stay consistent.
 
+### `cli_cwd`
+
+Set `"cli_cwd": "~/code/project"` to start the provider CLI in a trusted directory.
+Supply an existing absolute path or a path beginning with `~/`. The default
+`null` keeps the agent workspace. A matching `project_roots` entry takes priority.
+Docker and named sessions keep their workspace. Configure each sub-agent
+separately in `agents.json` to give it a project directory.
+
+The directory changes the CLI's starting point. ductor still loads secrets
+from the agent's own home and keeps `DUCTOR_HOME`, shared memory and tools
+anchored to the original workspace. Provider CLIs can load project settings
+and instructions themselves. Only choose directories whose contents you trust.
+
 ### `project_roots`
 
 Maps a forum topic to a working directory the CLI runs in instead of the shared
@@ -147,7 +161,7 @@ Keys are tried in priority order; the first that maps to an existing directory w
 
 Behavior:
 
-- only applies inside a topic (`topic_id` set); the general chat and named sessions (`ns:` — resume consistency) always keep the default workspace.
+- only applies inside a topic (`topic_id` set); the general chat uses `cli_cwd` if configured. Named sessions use the agent workspace for resume consistency.
 - skipped in Docker mode: `docker_wrap` maps cwd into the container relative to the workspace and would fail on an outside path.
 - when an override is active, a note is appended to the system prompt telling the agent to address bot memory (`memory_system/MAINMEMORY.md`) by its absolute workspace path, so a relative reference does not land inside the user's project repo.
 - hot-reloadable.
@@ -582,7 +596,7 @@ Hot-reloadable top-level fields:
 - `idle_timeout_minutes`, `session_age_warning_hours`, `daily_reset_hour`, `daily_reset_enabled`
 - `permission_mode`, `file_access`, `user_timezone`
 - `streaming`, `heartbeat`, `cleanup`, `cli_parameters`, `scene`, `image`, `language`
-- `project_roots` (per-topic working-dir overrides take effect on the next turn)
+- `cli_cwd` and `project_roots` (working directory changes apply on the next turn)
 - `allowed_user_ids`, `allowed_group_ids`, `group_mention_only`
 
 Current non-hot fields that often surprise people:

@@ -392,6 +392,7 @@ class CLIService:
             CLIConfig(
                 provider=provider,
                 working_dir=working_dir,
+                workspace=self._config.working_dir,
                 model=model,
                 system_prompt=request.system_prompt,
                 append_system_prompt=append_prompt,

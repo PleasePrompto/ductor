@@ -441,6 +441,7 @@ class AgentConfig(BaseModel):
     reasoning_effort: str = "medium"
     file_access: str = "all"
     append_system_prompt_files: list[str] = Field(default_factory=list)
+    cli_cwd: str | None = None
     # Per-topic project roots: topic name | "<topic_id>" | "<chat_id>:<topic_id>" -> path
     project_roots: dict[str, str] = Field(default_factory=dict)
     gemini_api_key: str | None = None
@@ -476,6 +477,21 @@ class AgentConfig(BaseModel):
     allowed_channel_ids: list[int] = Field(default_factory=list)
     matrix: MatrixConfig = Field(default_factory=MatrixConfig)
     slack: SlackConfig = Field(default_factory=SlackConfig)
+
+    @field_validator("cli_cwd")
+    @classmethod
+    def _validate_cli_cwd(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            path = Path(value).expanduser()
+            if path.is_absolute() and path.is_dir():
+                return str(path.resolve(strict=True))
+        except (OSError, RuntimeError) as exc:
+            msg = "Cannot resolve cli_cwd"
+            raise ValueError(msg) from exc
+        msg = "cli_cwd must be an existing absolute directory"
+        raise ValueError(msg)
 
     @field_validator("gemini_api_key", mode="before")
     @classmethod
