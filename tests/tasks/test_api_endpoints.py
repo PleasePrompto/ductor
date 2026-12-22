@@ -42,7 +42,7 @@ async def api_client(aiohttp_client: object) -> TestClient:
     hub = _make_task_hub()
     api.set_task_hub(hub)
     api._app[_TEST_HUB] = hub  # Stash for test access
-    return await aiohttp_client(api._app)  # type: ignore[return-value]
+    return await aiohttp_client(api._app, headers={"Authorization": f"Bearer {api.token}"})
 
 
 class TestTaskCreate:

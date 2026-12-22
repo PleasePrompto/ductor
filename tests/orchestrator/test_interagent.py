@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
@@ -359,18 +358,15 @@ def test_ask_agent_forwards_source_chat_topic(monkeypatch: pytest.MonkeyPatch) -
     assert spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    response = MagicMock()
-    response.__enter__.return_value.read.return_value = json.dumps(
-        {"success": True, "text": "ok"}
-    ).encode()
     captured: dict[str, object] = {}
 
-    def urlopen(request: object, timeout: int) -> MagicMock:
+    def send(url: str, body: dict[str, object], *, timeout: int) -> dict[str, object]:
         assert timeout == 300
-        captured.update(json.loads(request.data.decode()))
-        return response
+        assert url.endswith("/interagent/send")
+        captured.update(body)
+        return {"success": True, "text": "ok"}
 
-    monkeypatch.setattr(mod.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(mod, "post_json", send)
     monkeypatch.setattr(sys, "argv", ["ask_agent.py", "codex", "hello"])
     monkeypatch.setenv("DUCTOR_AGENT_NAME", "main")
     monkeypatch.setenv("DUCTOR_CHAT_ID", "777")

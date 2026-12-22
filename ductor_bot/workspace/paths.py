@@ -48,6 +48,10 @@ class DuctorPaths:
         return self.ductor_home / "config"
 
     @property
+    def internal_token_path(self) -> Path:
+        return self.config_dir / "internal.token"
+
+    @property
     def config_path(self) -> Path:
         return self.config_dir / "config.json"
 

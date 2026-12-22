@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from ductor_bot.cli._log_redact import redact_error_text
 from ductor_bot.cli.process_registry import ProcessRegistry
 from ductor_bot.config import AgentConfig, update_config_file_async
+from ductor_bot.infra.atomic_io import atomic_text_save
 from ductor_bot.infra.file_watcher import FileWatcher
 from ductor_bot.infra.restart import EXIT_RESTART
 from ductor_bot.multiagent.health import AgentHealth
@@ -131,6 +132,28 @@ class AgentSupervisor:
     def bus(self) -> InterAgentBus | None:
         return self._bus
 
+    async def _start_api(self, api: InternalAgentAPI) -> None:
+        started = await api.start()
+        if not started:
+            msg = "Internal agent API failed to start"
+            raise RuntimeError(msg)
+        try:
+            atomic_text_save(self._main_paths.internal_token_path, api.token)
+        except OSError:
+            await api.stop()
+            raise
+
+    async def _stop_api(self, api: InternalAgentAPI) -> None:
+        await api.stop()
+        token_path = self._main_paths.internal_token_path
+        try:
+            if token_path.read_text(encoding="utf-8") == api.token:
+                token_path.unlink()
+        except FileNotFoundError:
+            logger.debug("Internal API token already removed")
+        except OSError:
+            logger.warning("Failed to remove internal API token", exc_info=True)
+
     async def start(self) -> int:
         """Start main agent + all sub-agents. Blocks until main agent exits."""
         self._running = True
@@ -146,10 +169,7 @@ class AgentSupervisor:
             docker_mode=self._main_config.docker.enabled,
         )
         self._internal_api.set_health_ref(self._health)
-        started = await self._internal_api.start()
-        if not started:
-            msg = "Internal agent API failed to start"
-            raise RuntimeError(msg)
+        await self._start_api(self._internal_api)
         logger.info("InterAgentBus and internal API started")
 
         # Initialize task hub (background task delegation)
@@ -737,6 +757,6 @@ class AgentSupervisor:
 
         # Stop internal API
         if self._internal_api:
-            await self._internal_api.stop()
+            await self._stop_api(self._internal_api)
 
         logger.info("AgentSupervisor stopped (all agents shut down)")

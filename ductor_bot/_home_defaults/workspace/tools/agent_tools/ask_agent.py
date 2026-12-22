@@ -21,11 +21,12 @@ Options:
 
 from __future__ import annotations
 
-import json
 import os
 import sys
-import urllib.request
-import urllib.error
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+from task_tools._shared import get_api_url, post_json
 
 
 def main() -> None:
@@ -41,11 +42,9 @@ def main() -> None:
 
     target = args[0]
     message = args[1]
-    port = os.environ.get("DUCTOR_INTERAGENT_PORT", "8799")
-    host = os.environ.get("DUCTOR_INTERAGENT_HOST", "127.0.0.1")
     sender = os.environ.get("DUCTOR_AGENT_NAME", "unknown")
 
-    url = f"http://{host}:{port}/interagent/send"
+    url = get_api_url("/interagent/send")
     body: dict[str, object] = {"from": sender, "to": target, "message": message}
     if new_session:
         body["new_session"] = True
@@ -55,27 +54,7 @@ def main() -> None:
         body["chat_id"] = int(chat_id)
     if topic_id:
         body["topic_id"] = int(topic_id)
-    payload = json.dumps(body).encode()
-
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-
-    try:
-        with urllib.request.urlopen(req, timeout=300) as resp:
-            result = json.loads(resp.read().decode())
-    except urllib.error.URLError as e:
-        print(f"Error: Cannot reach inter-agent API at {url}: {e}", file=sys.stderr)
-        print(
-            "Make sure the Ductor supervisor is running with multi-agent support.", file=sys.stderr
-        )
-        sys.exit(1)
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        sys.exit(1)
+    result = post_json(url, body, timeout=300)
 
     if result.get("success"):
         print(result.get("text", ""))

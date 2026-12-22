@@ -268,13 +268,17 @@ all_disabled = "Todos os cron jobs desativados."
 already_enabled = "Todos os cron jobs já estavam ativos."
 already_disabled = "Todos os cron jobs já estavam desativados."
 toggled = "'{title}' {state}."
+state_enabled = "ativado"
+state_disabled = "desativado"
+last_run = " | último: {status}"
+delivery_failed = " (entrega falhou)"
 list_changed = "Lista de cron mudou. Por favor, tente novamente."
 unknown_action = "Ação desconhecida. Lista de cron atualizada."
 
 # -- Boas-vindas (Telegram) ----------------------------------------------------
 
 [welcome]
-header = "**Bem-vindo ao ductor.dev{name}!**"
+header = "**Bem-vindo ao ductor{name}!**"
 tagline = """\
 Deploy do bolso. Automatize do sofá.
 Claude Code, Codex & Gemini — direto pelo Telegram."""
@@ -290,7 +294,7 @@ btn_system = "Dê uma olhada no sistema!"
 btn_who = "Quem é você? Quem sou eu?"
 
 prompt_know = """\
-Ei, acabei de configurar o ductor.dev e quero que você me conheça. \
+Ei, acabei de configurar o ductor e quero que você me conheça. \
 Me pergunte tudo o que precisa saber para trabalharmos bem juntos — \
 meu nome, o que eu faço, no que estou trabalhando, como gosto de me comunicar. \
 Salve o que aprender na sua memória."""
@@ -305,7 +309,7 @@ Depois me pergunte quem eu sou e com o que preciso de ajuda."""
 # -- Info ----------------------------------------------------------------------
 
 [info]
-header = "**ductor.dev**"
+header = "**ductor**"
 version = "Versão: `{version}`"
 telegram_description = "Agentes de código IA (Claude, Codex, Gemini) no Telegram.\nSessões nomeadas, memória persistente, cron jobs, webhooks, streaming ao vivo."
 matrix_description = "Agentes de código IA (Claude, Codex, Gemini) no Matrix.\nSessões nomeadas, memória persistente, cron jobs, webhooks, streaming ao vivo."
