@@ -149,7 +149,7 @@ Notes:
 
 Grok sandbox behavior:
 
-- Only the default `~/.grok` directory is mounted, and only when it exists before the container starts.
+- Enable `docker.mount_grok_home` to share credentials with the sandbox. This mounts the default `~/.grok` directory only when it exists before the container starts.
 - If `~/.grok` does not exist, create an empty directory before logging in inside the container; otherwise the login is lost when the container is recreated.
 - Custom `GROK_HOME` locations are unsupported, as with the other providers.
 - Running `grok update` inside the container is unsupported. The image owns the CLI version; run `ductor docker rebuild` to update it.

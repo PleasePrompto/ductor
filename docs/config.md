@@ -338,6 +338,7 @@ Behavior notes:
 | `image_name` | `str` | `"ductor-sandbox"` | Docker image name |
 | `container_name` | `str` | `"ductor-sandbox"` | Docker container name |
 | `auto_build` | `bool` | `true` | Build image automatically when missing |
+| `mount_grok_home` | `bool` | `false` | Share the existing host Grok login directory with the container. |
 | `mount_host_cache` | `bool` | `false` | Mount host `~/.cache` into container (see below) |
 | `mounts` | `list[str]` | `[]` | Extra host directories mounted into sandbox (`/mnt/...`) |
 | `extras` | `list[str]` | `[]` | Optional AI/ML package IDs to install in the Docker image (see below) |

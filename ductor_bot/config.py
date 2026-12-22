@@ -48,6 +48,7 @@ class DockerConfig(BaseModel):
     container_name: str = "ductor-sandbox"
     auto_build: bool = True
     mount_host_cache: bool = False
+    mount_grok_home: bool = False
     mounts: list[str] = Field(default_factory=list)
     published_ports: list[str] = Field(default_factory=list)
     extras: list[str] = Field(default_factory=list)

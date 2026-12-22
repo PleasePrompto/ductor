@@ -71,6 +71,7 @@
         "container_name": "ductor-sandbox",
         "auto_build": true,
         "mount_host_cache": false,
+        "mount_grok_home": false,
         "mounts": ["/home/you/projects"],
         "published_ports": [],
         "extras": ["ffmpeg", "pandoc", "matplotlib", "pandas"]
