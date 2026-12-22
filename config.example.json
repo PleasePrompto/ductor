@@ -24,6 +24,7 @@
     "_comment_operator": "Host management is opt-in. Set the same Telegram IDs in telegram_operator_ids and allowed_user_ids. Only use Telegram, with direct API and webhooks off.",
     "telegram_operator_ids": [],
     "file_management_enabled": false,
+    "file_git_projects": [],
     "_comment_claude_accounts": "Optional alias to private Claude profile directory mapping. Set claude_account to the active alias. Requires Telegram operator mode.",
     "claude_accounts": {},
     "claude_account": "",

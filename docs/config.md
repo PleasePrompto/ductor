@@ -82,6 +82,7 @@ Changes take effect on the next CLI invocation (mtime-based cache invalidation, 
 | `append_system_prompt_files` | `list[str]` | `[]` | Workspace-relative files appended to the system prompt on every agent-driven turn (chat, named sessions, inter-agent, tasks); paths escaping the workspace and files over 256 KiB are skipped |
 | `cli_cwd` | `str` or `null` | `null` | Default working directory for host CLI turns |
 | `project_roots` | `dict[str, str]` | `{}` | Per-topic working-directory override: maps a topic key to a directory the CLI runs in instead of the shared workspace (see below) |
+| `file_git_projects` | `list[GitProject]` | `[]` | Explicitly trusted Git checkout roots, matching HTTPS origin URLs and fixed branches for Telegram operators |
 | `file_access` | `str` | `"all"` | File access scope (`all`, `home`, `workspace`) for file sends and API `GET /files`; unknown values fall back to workspace-only |
 | `gemini_api_key` | `str \| None` | `None` | Config fallback key injected for Gemini API-key mode |
 | `transport` | `str` | `"telegram"` | Messaging transport: `"telegram"` or `"matrix"` |
@@ -170,6 +171,45 @@ Behavior:
 - hot-reloadable.
 
 Security note: topic **names** are set by anyone with Telegram's "Manage Topics" right, so in a multi-admin group a name key can be claimed by renaming an unrelated topic. Prefer `"<chat_id>:<topic_id>"` keys for sensitive roots.
+
+### `file_git_projects`
+
+Git sync is off by default. Enable [private Telegram operator mode](modules/operators.md)
+and `file_management_enabled`, then list each trusted standalone checkout. The
+file browser must also be allowed to show the project directory. Restart after
+changing these settings. Sub-agents never inherit this list.
+
+```json
+{
+  "file_git_projects": [
+    {
+      "root": "/srv/projects/notes",
+      "url": "https://git.example.org/team/notes.git",
+      "branch": "main",
+      "auth_file": "/srv/private/notes-auth"
+    }
+  ]
+}
+```
+
+Use a POSIX host with a current system Git. Configure the exact URL recorded
+as `origin` and an existing branch tracking the same branch on that remote.
+The optional `auth_file` holds one HTTP authorization value beginning with
+`Bearer ` or `Basic `. Use a repository-scoped token with minimal permissions.
+Keep this file outside all browsable roots, owned by the bot user and readable
+only by that user (mode `0600`). Never put a credential in the URL or config.
+Git uses the host trust store and refuses redirects. No user Git configuration,
+credential helpers, local hooks or inherited proxy settings are used.
+
+Both actions fetch remote objects for review without changing the local branch
+or publishing commits. Review the project, destination, branch, commit IDs
+and subjects before confirming. The preview does not inspect the file contents.
+Only synchronize commits you have reviewed and trust. Use a terminal to review
+larger updates (over 20 commits), divergence, submodules, links, additional
+remotes or custom repository settings. Keep the checkout clean and avoid
+concurrent edits while syncing. Ductor checks both branch tips again and allows
+only fast-forward updates. After an interrupted operation, check both branches
+before retrying.
 
 ## `MatrixConfig`
 

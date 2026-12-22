@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
 from ductor_bot.claude_accounts import private_account_dir
+from ductor_bot.files.managed_git import GitProject
 
 logger = logging.getLogger(__name__)
 NULLISH_TEXT_VALUES: frozenset[str] = frozenset({"null", "none"})
@@ -505,6 +506,7 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
     allowed_user_ids: list[int] = Field(default_factory=list)
     telegram_operator_ids: list[StrictInt] = Field(default_factory=list)
     file_management_enabled: bool = False
+    file_git_projects: list[GitProject] = Field(default_factory=list)
     claude_accounts: dict[str, str] = Field(default_factory=dict)
     claude_account: str = ""
     managed_topics: list[ManagedTopicConfig] = Field(default_factory=list)
@@ -581,6 +583,21 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
     def claude_account_dir(self) -> str | None:
         """Selected profile, or the CLI default when account switching is disabled."""
         return self.claude_accounts[self.claude_account] if self.claude_accounts else None
+
+    @model_validator(mode="after")
+    def _validate_git_projects(self) -> AgentConfig:
+        if self.file_git_projects and not self.file_management_enabled:
+            raise ValueError("Managed Git requires file_management_enabled")
+        roots = {project.root for project in self.file_git_projects}
+        if len(roots) != len(self.file_git_projects):
+            raise ValueError("Each Git project directory must be unique")
+        if any(
+            project.auth_file and project.auth_file.is_relative_to(root)
+            for project in self.file_git_projects
+            for root in roots
+        ):
+            raise ValueError("Keep Git authorization files outside all managed projects")
+        return self
 
     @model_validator(mode="after")
     def _validate_operator_mode(self) -> AgentConfig:
