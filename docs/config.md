@@ -166,7 +166,7 @@ Behavior:
 
 - only applies inside a topic (`topic_id` set); the general chat uses `cli_cwd` if configured. Named sessions use the agent workspace for resume consistency.
 - skipped in Docker mode: `docker_wrap` maps cwd into the container relative to the workspace and would fail on an outside path.
-- when an override is active, a note is appended to the system prompt telling the agent to address bot memory (`memory_system/MAINMEMORY.md`) by its absolute workspace path, so a relative reference does not land inside the user's project repo.
+- Ductor-generated memory, hook, heartbeat, task and media instructions point back to the bot workspace. User messages and attachment captions keep their original project-relative paths.
 - hot-reloadable.
 
 Security note: topic **names** are set by anyone with Telegram's "Manage Topics" right, so in a multi-admin group a name key can be claimed by renaming an unrelated topic. Prefer `"<chat_id>:<topic_id>"` keys for sensitive roots.

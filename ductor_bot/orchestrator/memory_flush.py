@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 from ductor_bot.cli.types import AgentRequest
 from ductor_bot.errors import CLIError
 from ductor_bot.multiagent.shared_knowledge import agent_memory_line_count
+from ductor_bot.workspace.anchor import anchor_workspace_paths
 from ductor_bot.workspace.loader import read_mainmemory
 
 if TYPE_CHECKING:
@@ -114,7 +115,10 @@ class MemoryFlusher:
             return
 
         request = AgentRequest(
-            prompt=self._config.flush_prompt,
+            prompt=anchor_workspace_paths(
+                self._config.flush_prompt,
+                None if self._cli.docker_enabled else self._paths.workspace,
+            ),
             chat_id=key.chat_id,
             topic_id=key.topic_id,
             transport=key.transport,
@@ -143,7 +147,9 @@ class MemoryFlusher:
 
         prompt = self._render_compact_prompt()
         request = AgentRequest(
-            prompt=prompt,
+            prompt=anchor_workspace_paths(
+                prompt, None if self._cli.docker_enabled else self._paths.workspace
+            ),
             chat_id=key.chat_id,
             topic_id=key.topic_id,
             transport=key.transport,

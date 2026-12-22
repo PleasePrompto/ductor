@@ -20,6 +20,7 @@ from ductor_bot.tasks.models import (
     TaskSubmit,
     normalise_priority,
 )
+from ductor_bot.workspace.anchor import anchor_workspace_paths
 from ductor_bot.workspace.loader import build_appended_files_block
 
 if TYPE_CHECKING:
@@ -214,8 +215,7 @@ class TaskHub:
         )
 
         # Build prompt with mandatory suffix
-        taskmemory = self._registry.taskmemory_path(entry.task_id)
-        full_prompt = submit.prompt + TASK_PROMPT_SUFFIX.format(taskmemory_path=taskmemory)
+        full_prompt = submit.prompt + self._instructions(entry, TASK_PROMPT_SUFFIX)
 
         self._spawn(entry, full_prompt, thinking)
 
@@ -269,8 +269,7 @@ class TaskHub:
 
         # Append a short system reminder so the task agent remembers how to
         # communicate (ask_parent, TASKMEMORY, no direct user access).
-        taskmemory = self._registry.taskmemory_path(entry.task_id)
-        full_prompt = follow_up + _RESUME_REMINDER.format(taskmemory_path=taskmemory)
+        full_prompt = follow_up + self._instructions(entry, _RESUME_REMINDER)
         self._spawn(entry, full_prompt, entry.thinking, resume_session=entry.session_id)
 
         logger.info(
@@ -489,6 +488,13 @@ class TaskHub:
         self._pending_deliveries.add(delivery_task)
         delivery_task.add_done_callback(self._pending_deliveries.discard)
         return delivery_task
+
+    def _instructions(self, entry: TaskEntry, template: str) -> str:
+        cli = self._cli_services.get(entry.parent_agent) or self._cli_service
+        paths = self._agent_paths.get(entry.parent_agent, self._paths)
+        workspace = paths.workspace if cli and not cli.docker_enabled else None
+        text = template.format(taskmemory_path=self._registry.taskmemory_path(entry.task_id))
+        return anchor_workspace_paths(text, workspace)
 
     async def _prepare_request(
         self,

@@ -1442,7 +1442,11 @@ class TelegramBot:
         if has_media(message):
             paths = self._orch.paths
             media_prompt = await resolve_media_text(
-                self._bot, message, paths.telegram_files_dir, paths.workspace
+                self._bot,
+                message,
+                paths.telegram_files_dir,
+                paths.workspace,
+                absolute_paths=self._config.has_host_projects,
             )
             if media_prompt is None:
                 return None

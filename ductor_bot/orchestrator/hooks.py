@@ -5,7 +5,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
+
+from ductor_bot.workspace.anchor import anchor_workspace_paths
 
 if TYPE_CHECKING:
     from ductor_bot.config import MemoryReflectionConfig
@@ -44,13 +47,13 @@ class MessageHookRegistry:
         self._hooks.append(hook)
         logger.debug("Hook registered: %s", hook.name)
 
-    def apply(self, prompt: str, ctx: HookContext) -> str:
+    def apply(self, prompt: str, ctx: HookContext, *, workspace: Path | None = None) -> str:
         """Evaluate all hooks and append matching suffixes to the prompt."""
         suffixes: list[str] = []
         for hook in self._hooks:
             if hook.condition(ctx):
                 logger.info("Hook fired: %s msgs=%d", hook.name, ctx.message_count)
-                suffixes.append(hook.suffix)
+                suffixes.append(anchor_workspace_paths(hook.suffix, workspace))
         if not suffixes:
             return prompt
         return prompt + "\n\n" + "\n\n".join(suffixes)

@@ -161,6 +161,7 @@ async def start_api_server(
         allowed_roots=resolve_allowed_roots(config.file_access, paths.workspace),
         upload_dir=paths.api_files_dir,
         workspace=paths.workspace,
+        absolute_media_paths=config.has_host_projects,
     )
     server.set_provider_info(orch._providers.build_provider_info(orch._observers.codex_cache_obs))
     server.set_active_state_getter(

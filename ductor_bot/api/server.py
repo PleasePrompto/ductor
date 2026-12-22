@@ -191,6 +191,7 @@ class ApiServer:
         self._allowed_roots: Sequence[Path] | None = None
         self._upload_dir: Path | None = None
         self._workspace: Path | None = None
+        self._absolute_media_paths = False
         self._provider_info: list[dict[str, object]] = []
         self._active_state_getter: Callable[[], tuple[str, str]] | None = None
 
@@ -210,11 +211,13 @@ class ApiServer:
         allowed_roots: Sequence[Path] | None,
         upload_dir: Path,
         workspace: Path,
+        absolute_media_paths: bool = False,
     ) -> None:
         """Configure file download/upload paths."""
         self._allowed_roots = allowed_roots
         self._upload_dir = upload_dir
         self._workspace = workspace
+        self._absolute_media_paths = absolute_media_paths
 
     def set_provider_info(self, providers: list[dict[str, object]]) -> None:
         """Set the list of authenticated providers for auth_ok responses."""
@@ -362,7 +365,9 @@ class ApiServer:
             caption=caption,
             original_type=classify_mime(mime),
         )
-        prompt = build_media_prompt(info, self._workspace, transport="API")
+        prompt = build_media_prompt(
+            info, self._workspace, transport="API", absolute_paths=self._absolute_media_paths
+        )
 
         logger.info("API upload: %s (%s, %d bytes)", dest.name, mime, total)
         return web.json_response(

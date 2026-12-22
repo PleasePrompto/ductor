@@ -460,7 +460,7 @@ class MatrixBot:
             self._client,
             event,
             paths.matrix_files_dir,
-            paths.workspace,
+            None if self._orch.config.has_host_projects else paths.workspace,
             error_callback=_on_error,
         )
 

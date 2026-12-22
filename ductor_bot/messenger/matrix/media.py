@@ -41,12 +41,13 @@ async def resolve_matrix_media(
     client: AsyncClient,
     event: object,
     matrix_files_dir: Path,
-    workspace: Path,
+    workspace: Path | None,
     *,
     error_callback: Callable[[str], Awaitable[None]] | None = None,
 ) -> str | None:
     """Download media from a Matrix event, return agent prompt.
 
+    Pass ``workspace=None`` to keep absolute paths when using a project directory.
     Returns ``None`` if the download fails or the event has no media URL.
     *error_callback* is called with an error message on failure so the
     user gets feedback (analogous to Telegram's ``message.answer``).
@@ -72,7 +73,9 @@ async def resolve_matrix_media(
     except Exception:
         logger.warning("Index update failed", exc_info=True)
 
-    return build_media_prompt(info, workspace)
+    return build_media_prompt(
+        info, workspace or matrix_files_dir.parent, absolute_paths=workspace is None
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +187,8 @@ def _original_type_from_msgtype(msgtype: str) -> str:
     return _MSGTYPE_ORIGINAL_TYPE.get(msgtype, "document")
 
 
-def build_media_prompt(info: MediaInfo, workspace: Path) -> str:
+def build_media_prompt(info: MediaInfo, workspace: Path, *, absolute_paths: bool = False) -> str:
     """Build the Matrix-specific prompt for a received media file."""
-    return _build_media_prompt_generic(info, workspace, transport="Matrix")
+    return _build_media_prompt_generic(
+        info, workspace, transport="Matrix", absolute_paths=absolute_paths
+    )
