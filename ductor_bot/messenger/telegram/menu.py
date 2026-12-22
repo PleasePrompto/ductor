@@ -15,7 +15,7 @@ from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
 from ductor_bot.messenger.telegram.topic import get_session_key, get_thread_id
 
 if TYPE_CHECKING:
-    from aiogram.types import Message
+    from aiogram.types import Message, User
 
     from ductor_bot.messenger.telegram.app import TelegramBot
 
@@ -66,6 +66,7 @@ def help_text() -> str:
     """The full reference stays available even if a command is hidden in the picker."""
     descriptions = dict(get_bot_commands() + get_multiagent_sub_commands())
     descriptions.update(
+        files=descriptions["showfiles"],
         menu=t("menu.open"),
         start=t("menu.start"),
         sessions=t("menu.sessions"),
@@ -79,13 +80,15 @@ def help_text() -> str:
         ),
         ("automation", ("session", "sessions", "tasks", "cron")),
         ("multiagent", ("agent_commands", "stop_all")),
-        ("browse", ("showfiles", "where", "leave", "info", "start", "help")),
+        ("browse", ("files", "where", "leave", "info", "start", "help")),
         ("maintenance", ("diagnose", "upgrade", "restart")),
     )
     blocks = [t("help.header")]
     for category, commands in sections:
         lines = [f"**{t(f'help.cat_{category}')}**"]
-        lines.extend(f"/{cmd} — {descriptions[cmd]}" for cmd in commands)
+        for cmd in commands:
+            label = "/files · /showfiles" if cmd == "files" else f"/{cmd}"
+            lines.append(f"{label} — {descriptions[cmd]}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
@@ -121,7 +124,9 @@ async def _edit_page(bot: TelegramBot, message: Message, action: str) -> None:
     )
 
 
-async def handle_menu_callback(bot: TelegramBot, message: Message, data: str) -> bool:
+async def handle_menu_callback(
+    bot: TelegramBot, message: Message, data: str, *, actor: User | None = None
+) -> bool:
     """Consume the entire namespace. Never interpret forged or stale clicks as prompts."""
     markup = message.reply_markup
     displayed = (
@@ -154,7 +159,7 @@ async def handle_menu_callback(bot: TelegramBot, message: Message, data: str) ->
     elif action in {"home", "help"}:
         await _edit_page(bot, message, action)
     elif action == "showfiles":
-        await bot._on_showfiles(message)
+        await bot._on_showfiles(message, actor=actor)
     elif action in _MENU_COMMANDS:
         await _run_command(bot, message, action)
     return True

@@ -6,7 +6,6 @@ listed in the text body for reference.
 
 Callback data encoding (must fit 64 bytes):
     ``sf:<rel_path>``  -- navigate to directory (empty = root)
-    ``sf!<rel_path>``  -- request files from AI agent
 """
 
 from __future__ import annotations
@@ -44,22 +43,10 @@ async def file_browser_start(paths: DuctorPaths) -> tuple[str, InlineKeyboardMar
 async def handle_file_browser_callback(
     paths: DuctorPaths,
     data: str,
-) -> tuple[str, InlineKeyboardMarkup | None, str | None]:
-    """Route a ``sf:`` or ``sf!`` callback.
-
-    Returns ``(text, keyboard, agent_prompt)``.  *agent_prompt* is set only
-    for ``sf!`` file-request callbacks; the caller should feed it to the
-    orchestrator as a normal message.
-    """
-    if data.startswith(SF_FILE_PREFIX):
-        rel = data[len(SF_FILE_PREFIX) :]
-        abs_dir = (paths.ductor_home / rel).resolve() if rel else paths.ductor_home.resolve()
-        prompt = t("file_browser.file_request_prompt", dir=abs_dir)
-        return "", None, prompt
-
-    rel = data[len(SF_PREFIX) :]
-    text, keyboard = await asyncio.to_thread(_build_view, paths, rel)
-    return text, keyboard, None
+) -> tuple[str, InlineKeyboardMarkup]:
+    """Navigate the read-only browser. Retired agent-request buttons are inert."""
+    rel = data[len(SF_PREFIX) :] if data.startswith(SF_PREFIX) else ""
+    return await asyncio.to_thread(_build_view, paths, rel)
 
 
 # ---------------------------------------------------------------------------
@@ -72,7 +59,11 @@ def _build_view(paths: DuctorPaths, rel: str) -> tuple[str, InlineKeyboardMarkup
     base = paths.ductor_home.resolve()
     target = (base / rel).resolve() if rel else base
 
-    if not is_path_safe(target, [base]) or not target.is_dir():
+    if (
+        any(part.startswith(".") for part in Path(rel).parts)
+        or not is_path_safe(target, [base])
+        or not target.is_dir()
+    ):
         return fmt(
             t("file_browser.header"), SEP, t("file_browser.directory_not_found")
         ), InlineKeyboardMarkup(
@@ -98,9 +89,10 @@ def _build_view(paths: DuctorPaths, rel: str) -> tuple[str, InlineKeyboardMarkup
     # Build keyboard: folder buttons in rows of _MAX_BUTTONS_PER_ROW
     rows: list[list[InlineKeyboardButton]] = []
     row: list[InlineKeyboardButton] = []
-    for d in dirs:
+    for d in dirs[:90]:
         child_rel = f"{rel}/{d}" if rel else d
-        row.append(InlineKeyboardButton(text=f"{d}/", callback_data=f"sf:{child_rel}"))
+        if len(f"sf:{child_rel}".encode()) <= 64:
+            row.append(InlineKeyboardButton(text=f"{d}/", callback_data=f"sf:{child_rel}"))
         if len(row) >= _MAX_BUTTONS_PER_ROW:
             rows.append(row)
             row = []
@@ -115,9 +107,6 @@ def _build_view(paths: DuctorPaths, rel: str) -> tuple[str, InlineKeyboardMarkup
             [InlineKeyboardButton(text=t("file_browser.btn_back"), callback_data=parent_cb)]
         )
 
-    # File request button
-    rows.append(
-        [InlineKeyboardButton(text=t("file_browser.btn_request_files"), callback_data=f"sf!{rel}")]
-    )
-
-    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+    if not rows:
+        rows.append([InlineKeyboardButton(text=t("file_browser.home"), callback_data=SF_PREFIX)])
+    return text[:2000], InlineKeyboardMarkup(inline_keyboard=rows)

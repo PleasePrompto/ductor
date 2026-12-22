@@ -49,6 +49,8 @@ from ductor_bot.messenger.telegram.handlers import (
     prepend_reply_to_media,
     strip_mention,
 )
+from ductor_bot.messenger.telegram.managed_browser import PREFIX as MANAGED_PREFIX
+from ductor_bot.messenger.telegram.managed_browser import ManagedBrowser
 from ductor_bot.messenger.telegram.managed_topics import ManagedTopicMiddleware
 from ductor_bot.messenger.telegram.media import (
     has_media,
@@ -106,7 +108,7 @@ from ductor_bot.text.response_format import SEP, fmt
 from ductor_bot.workspace.paths import DuctorPaths
 
 if TYPE_CHECKING:
-    from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+    from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, User
 
     from ductor_bot.orchestrator.core import Orchestrator
 
@@ -161,6 +163,7 @@ class TelegramBot:
     ) -> None:
         self._config = config
         self._agent_name = agent_name
+        self._managed_browser = ManagedBrowser(self)
         self._orchestrator: Orchestrator | None = None
         self._abort_all_callback: Callable[[], Awaitable[int]] | None = None
 
@@ -186,12 +189,9 @@ class TelegramBot:
         self._group_audit_task: asyncio.Task[None] | None = None
         self._progress_task: asyncio.Task[None] | None = None
 
-        allowed = set(config.allowed_user_ids)
-        allowed_groups = set(config.allowed_group_ids)
-        allowed_channels = set(config.allowed_channel_ids)
-        self._allowed_users = allowed
-        self._allowed_groups = allowed_groups
-        self._allowed_channels = allowed_channels
+        self._allowed_users = set(config.allowed_user_ids)
+        self._allowed_groups = set(config.allowed_group_ids)
+        self._allowed_channels = set(config.allowed_channel_ids)
         self._chat_tracker: ChatTracker | None = None  # set in _on_startup
         self._topic_names = TopicNameCache()
         self._lock_pool = lock_pool or LockPool()
@@ -211,11 +211,10 @@ class TelegramBot:
         self._sequential.set_abort_handler(self._on_abort)
         self._sequential.set_abort_all_handler(self._on_abort_all)
         self._sequential.set_quick_command_handler(self._on_quick_command)
-        on_rejected = self._on_group_rejected
         auth = AuthMiddleware(
-            allowed,
-            allowed_group_ids=allowed_groups,
-            on_rejected=on_rejected,
+            self._allowed_users,
+            allowed_group_ids=self._allowed_groups,
+            on_rejected=self._on_group_rejected,
             operator_ids=frozenset(config.telegram_operator_ids),
         )
 
@@ -401,7 +400,7 @@ class TelegramBot:
         r.message(Command("session", ignore_case=True))(self._on_session)
         r.message(Command("sessions", ignore_case=True))(self._on_sessions)
         r.message(Command("tasks", ignore_case=True))(self._on_tasks)
-        r.message(Command("showfiles", ignore_case=True))(self._on_showfiles)
+        r.message(Command("files", "showfiles", ignore_case=True))(self._on_showfiles)
         r.message(Command("agent_commands", ignore_case=True))(self._on_agent_commands)
         base_cmds = ["status", "memory", "model", "effort", "cron", "diagnose", "upgrade", "reset"]
         if self._agent_name == "main":
@@ -841,18 +840,17 @@ class TelegramBot:
             ),
         )
 
-    async def _on_showfiles(self, message: Message) -> None:
-        """Handle /showfiles: interactive file browser for ~/.ductor."""
+    async def _on_showfiles(self, message: Message, *, actor: User | None = None) -> None:
+        """Open the operator browser only on a verified private main bot conversation."""
+        if await self._managed_browser.open(message, actor or message.from_user):
+            return
         text, keyboard = await file_browser_start(self._orch.paths)
-        await send_rich(
-            self._bot,
+        # Directory names must never be treated as file tags or button instructions.
+        await self._bot.send_message(
             message.chat.id,
-            text,
-            SendRichOpts(
-                reply_to_message_id=message.message_id,
-                reply_markup=keyboard,
-                thread_id=get_thread_id(message),
-            ),
+            markdown_to_telegram_html(text),
+            reply_markup=keyboard,
+            message_thread_id=get_thread_id(message),
         )
 
     # -- Interrupt, abort, commands, sessions ----------------------------------
@@ -901,7 +899,7 @@ class TelegramBot:
         if text_lower.startswith("/leave"):
             await self._handle_leave(chat_id, message)
             return True
-        if text_lower.startswith("/showfiles") and self._orchestrator is not None:
+        if text_lower.startswith(("/files", "/showfiles")) and self._orchestrator is not None:
             await self._on_showfiles(message)
             return True
         return None
@@ -1201,6 +1199,9 @@ class TelegramBot:
         key = get_session_key(msg)
         thread_id = get_thread_id(msg)
         set_log_context(operation="cb", chat_id=chat_id)
+        if data.startswith(MANAGED_PREFIX):
+            await self._managed_browser.callback(msg, callback.from_user, data)
+            return
         if data.startswith("upg:"):
             if (
                 can_maintain(self._config, self._agent_name, msg, callback.from_user)
@@ -1217,7 +1218,9 @@ class TelegramBot:
                     chat_id, msg.message_id, data, thread_id=thread_id
                 )
             return
-        if is_maintenance_command(data) or await handle_menu_callback(self, msg, data):
+        if is_maintenance_command(data) or await handle_menu_callback(
+            self, msg, data, actor=callback.from_user
+        ):
             return
 
         # Resolve display label before data gets rewritten
@@ -1358,29 +1361,9 @@ class TelegramBot:
     async def _handle_file_browser(
         self, key: SessionKey, message_id: int, data: str, *, thread_id: int | None = None
     ) -> None:
-        """Handle file browser navigation or file request."""
+        """Navigate the read-only browser without generating model prompts."""
         chat_id = key.chat_id
-        text, keyboard, prompt = await handle_file_browser_callback(self._orch.paths, data)
-
-        if prompt:
-            # File request: remove the keyboard and send prompt to orchestrator
-            with contextlib.suppress(TelegramBadRequest):
-                await self._bot.edit_message_reply_markup(
-                    chat_id=chat_id, message_id=message_id, reply_markup=None
-                )
-            async with self._sequential.get_lock(key.lock_key):
-                if self._config.streaming.enabled:
-                    fake_msg = await self._bot.send_message(
-                        chat_id,
-                        prompt,
-                        parse_mode=None,
-                        message_thread_id=thread_id,
-                    )
-                    await self._handle_streaming(fake_msg, key, prompt, thread_id=thread_id)
-                else:
-                    await self._handle_non_streaming(None, key, prompt, thread_id=thread_id)
-            return
-
+        text, keyboard = await handle_file_browser_callback(self._orch.paths, data)
         # Directory navigation: edit message in-place
         with contextlib.suppress(TelegramBadRequest):
             await self._bot.edit_message_text(
@@ -1414,6 +1397,8 @@ class TelegramBot:
         return "quiet"
 
     async def _on_message(self, message: Message) -> None:
+        if await self._managed_browser.reply(message):
+            return
         text = await self._resolve_text(message)
         if text is None or is_maintenance_command(text):
             return
