@@ -91,6 +91,14 @@ RejectedCallback = Callable[[int, str, str], None]
 """Sync callback for rejected group messages: (chat_id, chat_type, title)."""
 
 
+def _valid_operator_chat(message: object, user_id: int) -> bool:
+    if not isinstance(message, Message) or message.sender_chat is not None:
+        return False
+    if message.chat.type == "private":
+        return message.chat.id == user_id
+    return message.chat.type in ("group", "supergroup") and message.chat.id < 0
+
+
 class AuthMiddleware(BaseMiddleware):
     """Outer middleware: silently drop messages from unauthorized users/groups.
 
@@ -129,8 +137,7 @@ class AuthMiddleware(BaseMiddleware):
             and (
                 user.is_bot
                 or user.id not in self._operator_ids
-                or not isinstance(message, Message)
-                or message.sender_chat is not None
+                or not _valid_operator_chat(message, user.id)
             )
         ):
             return None

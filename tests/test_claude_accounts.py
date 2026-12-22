@@ -142,6 +142,8 @@ async def test_private_actor_only_and_single_use_callback(config: AgentConfig) -
     middleware = AccountMiddleware(config, "main", switch)
     message = MagicMock(spec=Message, from_user=MagicMock(), chat=MagicMock())
     message.from_user.id = 1
+    message.from_user.is_bot = False
+    message.sender_chat = None
     message.chat.id = 1
     message.chat.type = "supergroup"
     message.text = "/account"
@@ -159,10 +161,18 @@ async def test_private_actor_only_and_single_use_callback(config: AgentConfig) -
     query.answer = AsyncMock()
     query.message.edit_text = AsyncMock()
     query.message.message_id = 77
+    query.from_user.is_bot = False
     query.from_user.id = 2
     await middleware(handler, query, {})
     switch.assert_not_awaited()
     query.from_user.id = 1
+    query.from_user.is_bot = True
+    await middleware(handler, query, {})
+    query.from_user.is_bot = False
+    message.sender_chat = MagicMock()
+    await middleware(handler, query, {})
+    switch.assert_not_awaited()
+    message.sender_chat = None
     await middleware(handler, query, {})
     await middleware(handler, query, {})
     switch.assert_awaited_once_with("work")

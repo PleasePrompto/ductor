@@ -172,9 +172,7 @@ class TelegramBot:
 
         self._bot = Bot(
             token=config.telegram_token,
-            session=TelegramSession(
-                managed_groups=frozenset(topic.chat_id for topic in config.managed_topics)
-            ),
+            session=TelegramSession(config),
             default=DefaultBotProperties(parse_mode=ParseMode.HTML),
         )
         self._notification_service: NotificationService = TelegramNotificationService(
