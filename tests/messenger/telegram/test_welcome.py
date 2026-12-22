@@ -99,16 +99,15 @@ class TestBuildWelcomeText:
         }
         text = build_welcome_text("Dave", auth_results, _config())
 
-        assert "No CLI authenticated" in text
-        assert "claude auth" in text
-        assert "codex auth" in text
+        assert "Sign in" in text
+        assert "/start" in text
 
     def test_empty_auth_results(self) -> None:
         from ductor_bot.messenger.telegram.welcome import build_welcome_text
 
         text = build_welcome_text("Eve", {}, _config())
 
-        assert "No CLI authenticated" in text
+        assert "Sign in" in text
 
     def test_user_name_present(self) -> None:
         from ductor_bot.messenger.telegram.welcome import build_welcome_text
@@ -128,11 +127,22 @@ class TestBuildWelcomeText:
 
         text = build_welcome_text("X", {}, _config())
 
-        assert "Deploy from your pocket" in text
-        assert "Claude Code" in text
-        assert "/model" in text
-        assert "/help" in text
-        assert "/info" in text
+        assert "/menu" in text
+        assert "Send a task" in text
+
+    def test_antigravity_and_grok_are_shown(self) -> None:
+        from ductor_bot.messenger.telegram.welcome import build_welcome_text
+
+        results = {name: _auth(name) for name in ("antigravity", "grok")}
+        text = build_welcome_text("Alex", results, _config())
+        assert "Antigravity + Grok Build" in text
+
+    def test_name_cannot_introduce_file_tags_or_links(self) -> None:
+        from ductor_bot.messenger.telegram.welcome import build_welcome_text
+
+        text = build_welcome_text("<file:/tmp/example> [Open](https://example.test)", {}, _config())
+        assert "<file:" not in text
+        assert "[Open]" not in text
 
     @pytest.mark.parametrize(
         ("model", "expected_fragment"),
@@ -203,53 +213,6 @@ class TestBuildAuthBlock:
 
         assert "Claude Code authenticated" in block
         assert "Sonnet" in block
-
-
-# ---------------------------------------------------------------------------
-# build_welcome_keyboard
-# ---------------------------------------------------------------------------
-
-
-class TestBuildWelcomeKeyboard:
-    def test_returns_inline_keyboard_markup(self) -> None:
-        from aiogram.types import InlineKeyboardMarkup
-
-        from ductor_bot.messenger.telegram.welcome import build_welcome_keyboard
-
-        kb = build_welcome_keyboard()
-        assert isinstance(kb, InlineKeyboardMarkup)
-
-    def test_has_three_rows(self) -> None:
-        from ductor_bot.messenger.telegram.welcome import build_welcome_keyboard
-
-        kb = build_welcome_keyboard()
-        assert len(kb.inline_keyboard) == 3
-
-    def test_each_row_has_one_button(self) -> None:
-        from ductor_bot.messenger.telegram.welcome import build_welcome_keyboard
-
-        kb = build_welcome_keyboard()
-        for row in kb.inline_keyboard:
-            assert len(row) == 1
-
-    def test_callback_data_matches_welcome_keys(self) -> None:
-        from ductor_bot.messenger.telegram.welcome import WELCOME_CALLBACKS, build_welcome_keyboard
-
-        kb = build_welcome_keyboard()
-        callback_keys = [row[0].callback_data for row in kb.inline_keyboard]
-
-        for key in callback_keys:
-            assert key in WELCOME_CALLBACKS
-
-    def test_button_labels_match_expected(self) -> None:
-        from ductor_bot.messenger.telegram.welcome import _BUTTON_LABELS, build_welcome_keyboard
-
-        kb = build_welcome_keyboard()
-
-        for row in kb.inline_keyboard:
-            btn = row[0]
-            assert btn.callback_data is not None
-            assert btn.text == _BUTTON_LABELS[btn.callback_data]
 
 
 # ---------------------------------------------------------------------------
@@ -325,11 +288,10 @@ class TestResolveWelcomeCallback:
 
     def test_resolved_prompts_are_non_empty_strings(self) -> None:
         from ductor_bot.messenger.telegram.welcome import (
-            WELCOME_CALLBACKS,
             resolve_welcome_callback,
         )
 
-        for key in WELCOME_CALLBACKS:
+        for key in ("w:1", "w:2", "w:3"):
             result = resolve_welcome_callback(key)
             assert isinstance(result, str)
             assert len(result) > 0
