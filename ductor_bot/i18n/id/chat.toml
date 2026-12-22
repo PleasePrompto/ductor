@@ -277,6 +277,7 @@ switched_while_busy = "**Model beralih.** Proses saat ini masih berjalan — mod
 
 # -- Cron selector -------------------------------------------------------------
 
+select_pi = "Pilih model Pi:"
 [cron]
 header = "**Tugas Terjadwal**"
 empty = "Tidak ada cron job yang dikonfigurasi."
@@ -485,6 +486,9 @@ explicit = "`/session @provider model <prompt>` — eksplisit"
 
 # -- File browser --------------------------------------------------------------
 
+pi_single = "`/session <prompt>` — berjalan di Pi"
+pi_model = "`/session @pi <model> <prompt>` — model tertentu"
+pi_multi = "`/session @pi <prompt>` — Pi"
 [file_browser]
 header = "**Penjelajah File**"
 directory_not_found = "Direktori tidak ditemukan."

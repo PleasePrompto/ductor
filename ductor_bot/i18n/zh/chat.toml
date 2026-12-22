@@ -279,6 +279,7 @@ switched_while_busy = "**模型已切换。** 当前进程仍在运行，新模�
 
 # -- Cron selector -------------------------------------------------------------
 
+select_pi = "选择 Pi 模型："
 [cron]
 header = "**定时任务**"
 empty = "未配置定时任务。"
@@ -484,6 +485,9 @@ explicit = "`/session @provider model <提示>` — 明确指定提供商和模�
 
 # -- File browser --------------------------------------------------------------
 
+pi_single = "`/session <prompt>` — 在 Pi 上运行"
+pi_model = "`/session @pi <model> <prompt>` — 指定模型"
+pi_multi = "`/session @pi <prompt>` — Pi"
 [file_browser]
 header = "**文件浏览器**"
 directory_not_found = "找不到目录。"

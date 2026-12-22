@@ -118,6 +118,7 @@ class CLIServiceConfig:
     antigravity_cli_parameters: tuple[str, ...] = ()
     grok_cli_parameters: tuple[str, ...] = ()
     opencode_cli_parameters: tuple[str, ...] = ()
+    pi_cli_parameters: tuple[str, ...] = ()
     omp_models: tuple[tuple[str, str], ...] = ()
     omp_allow_tools: bool = False
     agent_name: str = "main"
@@ -136,6 +137,7 @@ class CLIServiceConfig:
             "antigravity": self.antigravity_cli_parameters,
             "grok": self.grok_cli_parameters,
             "opencode": self.opencode_cli_parameters,
+            "pi": self.pi_cli_parameters,
             "omp": (),
         }
         return list(parameters.get(provider, self.claude_cli_parameters))

@@ -328,6 +328,7 @@ class DockerManager:
             (home / ".claude", f"{container_home}/.claude", "rw"),
             (home / ".codex", f"{container_home}/.codex", "rw"),
             (home / ".gemini", f"{container_home}/.gemini", "rw"),
+            (home / ".pi", f"{container_home}/.pi", "rw"),
         ]
         if self._config.mount_opencode_home:
             for variable, default in (

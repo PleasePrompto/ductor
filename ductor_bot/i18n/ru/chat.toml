@@ -278,6 +278,7 @@ switched_while_busy = "**Модель переключена.** Текущий �
 
 # -- Cron-задачи ---------------------------------------------------------------
 
+select_pi = "Выбери модель Pi:"
 [cron]
 header = "**Запланированные задачи**"
 empty = "Cron-задачи не настроены."
@@ -486,6 +487,9 @@ explicit = "`/session @provider model <промпт>` — явно"
 
 # -- Файловый браузер ----------------------------------------------------------
 
+pi_single = "`/session <prompt>` — работает на Pi"
+pi_model = "`/session @pi <model> <prompt>` — конкретная модель"
+pi_multi = "`/session @pi <prompt>` — Pi"
 [file_browser]
 header = "**Файловый браузер**"
 directory_not_found = "Каталог не найден."

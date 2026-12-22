@@ -279,6 +279,7 @@ switched_while_busy = "**Model switched.** Current process still running — new
 
 # -- Cron selector -------------------------------------------------------------
 
+select_pi = "Select Pi model:"
 [cron]
 header = "**Scheduled Tasks**"
 empty = "No cron jobs configured."
@@ -487,6 +488,9 @@ explicit = "`/session @provider model <prompt>` — explicit"
 
 # -- File browser --------------------------------------------------------------
 
+pi_single = "`/session <prompt>` — runs on Pi"
+pi_model = "`/session @pi <model> <prompt>` — specific model"
+pi_multi = "`/session @pi <prompt>` — Pi"
 [file_browser]
 header = "**File Browser**"
 directory_not_found = "Directory not found."

@@ -22,6 +22,8 @@ from ductor_bot.cli.grok_events import parse_grok_json
 from ductor_bot.cli.omp_provider import omp_command, parse_omp_result
 from ductor_bot.cli.opencode_events import parse_opencode_json
 from ductor_bot.cli.param_resolver import TaskExecutionConfig
+from ductor_bot.cli.pi_events import parse_pi_json
+from ductor_bot.cli.pi_utils import pi_effort, split_pi_model_id
 from ductor_bot.cli.types import CLIResponse
 from ductor_bot.infra.env_secrets import clear_inherited_routing
 from ductor_bot.infra.platform import CREATION_FLAGS as _CREATION_FLAGS
@@ -135,6 +137,21 @@ def _structured_result(
     if provider == "antigravity":
         return parse_agy_result(stdout, code)
     return _opencode_turn(stdout, code)
+
+
+def parse_pi_result(stdout: bytes) -> str:
+    """Extract result text from Pi CLI JSONL output."""
+    if not stdout:
+        return ""
+    raw = stdout.decode(errors="replace").strip()
+    if not raw:
+        return ""
+    text, _session_id, _usage, _turns, _is_error, _cost = parse_pi_json(raw)
+    if text:
+        return text
+    if raw.lstrip().startswith("{"):
+        return ""
+    return raw[:2000]
 
 
 def parse_result(provider: str, stdout: bytes) -> str:
@@ -292,6 +309,27 @@ def _build_omp_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneShotComm
     return OneShotCommand(cmd=cmd, stdin_input=prompt.encode(), omp_session_id=session_id)
 
 
+def _build_pi_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneShotCommand | None:
+    """Build a Pi CLI command for one-shot cron execution (prompt via stdin)."""
+    cli = which("pi")
+    if not cli:
+        return None
+    cmd = [cli, "--print", "--mode", "json"]
+    if exec_config.permission_mode == "bypassPermissions":
+        cmd.append("--approve")
+    if exec_config.model:
+        parts = split_pi_model_id(exec_config.model)
+        if parts is None:
+            cmd += ["--model", exec_config.model]
+        else:
+            cmd += ["--provider", parts[0], "--model", parts[1]]
+    effort = pi_effort(exec_config.reasoning_effort)
+    if effort:
+        cmd += ["--thinking", effort]
+    cmd.extend(exec_config.cli_parameters)
+    return OneShotCommand(cmd=cmd, stdin_input=prompt.encode())
+
+
 _CmdBuilder = Callable[[TaskExecutionConfig, str], OneShotCommand | None]
 _ResultParser = Callable[[bytes], str]
 
@@ -303,6 +341,7 @@ _CMD_BUILDERS: dict[str, _CmdBuilder] = {
     "opencode": _build_opencode_cmd,
     "antigravity": _build_agy_cmd,
     "omp": _build_omp_cmd,
+    "pi": _build_pi_cmd,
 }
 
 _RESULT_PARSERS: dict[str, _ResultParser] = {
@@ -310,6 +349,7 @@ _RESULT_PARSERS: dict[str, _ResultParser] = {
     "gemini": parse_gemini_result,
     "codex": parse_codex_result,
     "grok": parse_grok_result,
+    "pi": parse_pi_result,
 }
 
 

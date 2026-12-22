@@ -19,6 +19,7 @@ _PROVIDERS = {
     "antigravity": "Antigravity",
     "grok": "Grok Build",
     "opencode": "OpenCode",
+    "pi": "Pi",
 }
 
 

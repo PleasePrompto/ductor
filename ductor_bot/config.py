@@ -224,6 +224,7 @@ class CLIParametersConfig(BaseModel):
     antigravity: list[str] = Field(default_factory=list)
     grok: list[str] = Field(default_factory=list)
     opencode: list[str] = Field(default_factory=list)
+    pi: list[str] = Field(default_factory=list)
 
 
 class MatrixConfig(BaseModel):
@@ -427,6 +428,7 @@ class SkillSyncProviders(BaseModel):
     gemini: bool = True
     grok: bool = True
     opencode: bool = True
+    pi: bool = True
 
 
 class SkillsConfig(BaseModel):
@@ -828,11 +830,26 @@ GROK_SUPPORTED_EFFORTS: tuple[str, ...] = (
     "max",
 )
 
+# Pi is a multi-provider harness. ductor stores its models as
+# ``pi/<pi-provider>/<model-id>`` so they never collide with native provider
+# IDs or opencode's ``<provider>/<model>`` namespace.
+PI_MODEL_PREFIX = "pi/"
+PI_SUPPORTED_EFFORTS: tuple[str, ...] = (
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+)
+
 STATIC_EFFORTS = {
     "claude": CLAUDE_SUPPORTED_EFFORTS,
     "antigravity": ("none", "low", "medium", "high", "xhigh", "max"),
     "grok": GROK_SUPPORTED_EFFORTS,
     "omp": OMP_SUPPORTED_EFFORTS,
+    "pi": PI_SUPPORTED_EFFORTS,
 }
 
 _runtime_gemini: list[frozenset[str]] = [frozenset()]
@@ -849,6 +866,8 @@ _runtime_opencode: list[frozenset[str]] = [frozenset()]
 _runtime_opencode_ordered: list[tuple[str, ...]] = [()]
 _runtime_opencode_default: list[str] = [""]
 _runtime_opencode_recent: list[tuple[str, ...]] = [()]
+_runtime_pi: list[frozenset[str]] = [frozenset()]
+_runtime_pi_ordered: list[tuple[str, ...]] = [()]
 
 
 class ModelRegistry:
@@ -866,7 +885,7 @@ class ModelRegistry:
         return self.provider_for(model)
 
     @staticmethod
-    def provider_for(model_id: str) -> str:
+    def provider_for(model_id: str) -> str:  # noqa: PLR0911
         """Return the provider for a model ID.
 
         Claude Code accepts both the short aliases in ``CLAUDE_MODELS`` and
@@ -889,8 +908,13 @@ class ModelRegistry:
             return "antigravity"
         if model_id in GROK_MODELS or model_id in _runtime_grok[0] or model_id.startswith("grok-"):
             return "grok"
-        # opencode model IDs always carry a "/" (<provider>/<model>) separator,
-        # which no other provider's model IDs contain.
+        if model_id.startswith("pi/"):
+            return "pi"
+        if model_id.startswith("codex/"):
+            return "codex"
+        if model_id in _runtime_pi[0]:
+            return "pi"
+        # opencode model IDs always carry a "/" (<provider>/<model>) separator.
         if "/" in model_id:
             return "opencode"
         return "omp" if model_id.startswith("omp-") else "codex"
@@ -1027,3 +1051,33 @@ def reset_opencode_models() -> None:
     _runtime_opencode_ordered[0] = ()
     _runtime_opencode_default[0] = ""
     _runtime_opencode_recent[0] = ()
+
+
+def get_pi_models() -> frozenset[str]:
+    """Return dynamically discovered Pi model IDs (``pi/<provider>/<model>``)."""
+    return _runtime_pi[0]
+
+
+def get_pi_models_ordered() -> tuple[str, ...]:
+    """Return Pi model IDs in discovery order."""
+    return _runtime_pi_ordered[0]
+
+
+def set_pi_models(models: tuple[str, ...] | frozenset[str] | list[str]) -> None:
+    """Set runtime Pi models discovered from ``pi --list-models``."""
+    if not models:
+        return
+    if isinstance(models, frozenset):
+        ordered = tuple(sorted(models))
+    else:
+        ordered = tuple(dict.fromkeys(models))
+    if not ordered:
+        return
+    _runtime_pi_ordered[0] = ordered
+    _runtime_pi[0] = frozenset(ordered)
+
+
+def reset_pi_models() -> None:
+    """Clear runtime Pi models. For test teardown only."""
+    _runtime_pi[0] = frozenset()
+    _runtime_pi_ordered[0] = ()
