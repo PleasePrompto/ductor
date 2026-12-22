@@ -178,3 +178,12 @@ and backups containing public material.
   configured roots cannot be moved, copied or trashed.
 - Archives are treated as documents. No automatic extraction or replacement
   takes place. Linux must support `renameat2(RENAME_NOREPLACE)`.
+
+### Reviewing a Git update
+
+For a project with an exact [Git allowlist entry](../config.md#file_git_projects),
+open its root and choose **Manage**, then **Git Pull** or **Git Push**. Review
+the HTTPS URL, branch, old and new commit IDs and commit list. Only confirm
+an update after reviewing its contents independently. A change to the project,
+destination or reviewed branch tips requires another preview. Keep authorization
+files outside every project. The browser hides roots containing an authorization file.

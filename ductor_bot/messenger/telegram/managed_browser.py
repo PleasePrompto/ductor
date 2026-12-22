@@ -15,6 +15,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 
 from ductor_bot.files import managed as fs
+from ductor_bot.files import managed_git as git
 from ductor_bot.i18n import t
 from ductor_bot.messenger.telegram.permissions import is_private_operator
 from ductor_bot.messenger.telegram.topic import get_thread_id
@@ -32,7 +33,9 @@ PREFIX = "fm:"
 _EXPIRY = 120
 _PAGE_SIZE = 8
 _MAX_SCREENS = 32
-_Operation = Literal["download", "upload", "mkdir", "rename", "trash", "move", "copy"]
+_Operation = Literal[
+    "download", "upload", "mkdir", "rename", "trash", "move", "copy", "pull", "push"
+]
 
 
 class _Upload(io.BytesIO):
@@ -53,6 +56,8 @@ class _View:
     name: str = ""
     upload_id: str = ""
     size: int = 0
+    project: git.GitProject | None = None
+    plan: git.SyncPlan | None = None
 
 
 @dataclass(slots=True)
@@ -168,6 +173,11 @@ def _manage(screen: _Screen, view: _View, roots: tuple[Path, ...]) -> str:
         raise fs.ManagedFileError
     if item.folder:
         screen.row((_label("mkdir"), replace(view, operation="mkdir", step="input")))
+    if view.project and item.path == view.root:
+        screen.row(
+            ("Git Pull", replace(view, operation="pull", step="preview")),
+            ("Git Push", replace(view, operation="push", step="preview")),
+        )
     if item.path != view.root:
         # Capture the exact source now, before a name or destination is entered.
         source = fs.manifest(view.root, item, roots)
@@ -226,6 +236,7 @@ class ManagedBrowser:
     def __init__(self, bot: TelegramBot) -> None:
         self._bot = bot
         self._screens: dict[tuple[int, int], _Screen] = {}
+        self._operations = asyncio.Lock()
 
     def _allowed(self, message: Message, actor: User | None) -> bool:
         config = self._bot._config
@@ -352,18 +363,11 @@ class ManagedBrowser:
             roots = await asyncio.to_thread(
                 fs.project_roots, self._bot._config, self._bot._orch.paths
             )
-            if view.step in {"preview", "execute"} and view.operation in {
-                "upload",
-                "mkdir",
-                "rename",
-            }:
-                fs.check_name(view.name)
-            if view.step == "execute":
-                await self._execute(message, view, roots)
-                text = _label("complete")
-                screen.row((_label("projects"), _View()))
-            else:
-                text = await asyncio.to_thread(_render, screen, view, roots)
+            text = await self._advance(message, screen, view, roots)
+        except git.GitError as exc:
+            # GitError has fixed public messages and never contains Git output.
+            screen.row((_label("projects"), _View()))
+            text = f"Git · {exc}"
         except (fs.ManagedFileError, OSError, TelegramAPIError) as exc:
             logger.info(
                 "File action unavailable operation=%s cause=%s", view.operation, type(exc).__name__
@@ -379,6 +383,57 @@ class ManagedBrowser:
             reply_markup=screen.markup(),
         )
         self._remember(_identity(message), screen)
+
+    async def _advance(
+        self, message: Message, screen: _Screen, view: _View, roots: tuple[Path, ...]
+    ) -> str:
+        if view.step == "manage":
+            project = next(
+                (p for p in self._bot._config.file_git_projects if p.root == view.root), None
+            )
+            view = replace(view, project=project)
+        if view.step in {"preview", "execute"} and view.operation in {"upload", "mkdir", "rename"}:
+            fs.check_name(view.name)
+        if view.step != "execute" and view.operation not in {"pull", "push"}:
+            return await asyncio.to_thread(_render, screen, view, roots)
+        if self._operations.locked():
+            raise fs.ManagedFileError
+        async with self._operations:
+            if view.operation in {"pull", "push"}:
+                return await self._sync(screen, view, roots)
+            await self._execute(message, view, roots)
+            screen.row((_label("projects"), _View()))
+            return _label("complete")
+
+    async def _sync(self, screen: _Screen, view: _View, roots: tuple[Path, ...]) -> str:
+        project = view.project
+        if (
+            not project
+            or project not in self._bot._config.file_git_projects
+            or project.root not in roots
+            or project.root != view.root
+            or view.operation not in ("pull", "push")
+            or await asyncio.to_thread(fs.inspect, project.root, project.root) != view.item
+        ):
+            raise fs.ManagedFileError
+        if view.step == "preview":
+            plan = await git.prepare_sync(project, view.operation)
+            screen.row(
+                (_label("confirm"), replace(view, step="execute", plan=plan)),
+                (_label("cancel"), screen.home),
+            )
+            source, target = (
+                (plan.remote, plan.local) if view.operation == "push" else (plan.local, plan.remote)
+            )
+            title = f"Git {plan.action.title()} · {project.branch} · {len(plan.commits)}"
+            return "\n".join(
+                (title, str(project.root), project.url, f"{source} → {target}", *plan.commits)
+            )
+        if not view.plan or view.plan.project != project or view.plan.action != view.operation:
+            raise fs.ManagedFileError
+        await git.execute_sync(view.plan)
+        screen.row((_label("projects"), _View()))
+        return _label("complete")
 
     async def _execute(self, message: Message, view: _View, roots: tuple[Path, ...]) -> None:
         root, item = view.root, view.item
