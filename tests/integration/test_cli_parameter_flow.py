@@ -10,6 +10,17 @@ from ductor_bot.cli.base import CLIConfig
 from ductor_bot.cli.service import CLIServiceConfig
 
 
+@pytest.fixture(autouse=True)
+def cli_locations(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Command construction does not require actual CLI installations."""
+    monkeypatch.setattr(
+        "ductor_bot.cli.claude_provider.ClaudeCodeCLI._find_cli", staticmethod(lambda: "claude")
+    )
+    monkeypatch.setattr(
+        "ductor_bot.cli.codex_provider.CodexCLI._find_cli", staticmethod(lambda: "codex")
+    )
+
+
 @pytest.fixture
 def service_config_with_params() -> CLIServiceConfig:
     """CLI service config with provider-specific parameters."""

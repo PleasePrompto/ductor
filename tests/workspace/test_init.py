@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING
 
+import pytest
+
+from ductor_bot.cli.auth import AuthResult, AuthStatus
 from ductor_bot.workspace.init import init_workspace, inject_runtime_environment
 from ductor_bot.workspace.paths import DuctorPaths
 
-if TYPE_CHECKING:
-    import pytest
+
+@pytest.fixture(autouse=True)
+def workspace_providers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise rule deployment independently of local logins."""
+    results = {name: AuthResult(name, AuthStatus.AUTHENTICATED) for name in ("claude", "codex")}
+    monkeypatch.setattr("ductor_bot.cli.auth.check_all_auth", lambda: results)
 
 
 def _setup_home_defaults(fw_root: Path) -> None:

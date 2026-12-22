@@ -96,6 +96,7 @@ class TestGetOrCreateInteragentSession:
 
     def test_provider_switch_resets_session(self, orch_ia: Orchestrator) -> None:
         # Start with a codex model so the session is created for provider "codex"
+        orch_ia._config.provider = "codex"
         orch_ia._config.model = "gpt-5.3-codex"
         ns1, _, notice1 = _get_or_create_interagent_session(orch_ia, "main")
         assert notice1 == ""
@@ -104,6 +105,7 @@ class TestGetOrCreateInteragentSession:
         ns1.session_id = "codex-sess-1"
 
         # Switch to a claude model → different provider
+        orch_ia._config.provider = "claude"
         orch_ia._config.model = "sonnet"
 
         ns2, is_new, notice2 = _get_or_create_interagent_session(orch_ia, "main")
@@ -291,10 +293,12 @@ class TestHandleInteragentMessage:
 
     async def test_provider_switch_returns_notice(self, orch_ia: Orchestrator) -> None:
         # Start with codex provider
+        orch_ia._config.provider = "codex"
         orch_ia._config.model = "gpt-5.3-codex"
         await orch_ia.handle_interagent_message("main", "Task 1")
 
         # Switch to claude provider
+        orch_ia._config.provider = "claude"
         orch_ia._config.model = "sonnet"
         orch_ia._cli_service.execute = AsyncMock(
             return_value=CLIResponse(session_id="claude-sess", result="switched")
