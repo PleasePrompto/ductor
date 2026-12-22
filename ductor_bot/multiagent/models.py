@@ -90,6 +90,17 @@ def merge_sub_agent_config(
 
     base["ductor_home"] = str(agent_home)
     base["cli_cwd"] = sub.cli_cwd
+    base["file_management_enabled"] = False
+    if main.telegram_operator_ids:
+        sub_users = sub.allowed_user_ids or []
+        if (
+            sub.transport != "telegram"
+            or not sub_users
+            or not set(sub_users).issubset(main.telegram_operator_ids)
+        ):
+            msg = "Sub-agent users must be operators when host management is enabled"
+            raise ValueError(msg)
+        base["telegram_operator_ids"] = sub_users
     base["transport"] = sub.transport
     base["telegram_token"] = sub.telegram_token
     base["allowed_user_ids"] = sub.allowed_user_ids or []

@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
 logger = logging.getLogger(__name__)
 NULLISH_TEXT_VALUES: frozenset[str] = frozenset({"null", "none"})
@@ -482,6 +482,8 @@ class AgentConfig(BaseModel):
     transports: list[str] = Field(default_factory=list)
     telegram_token: str = ""
     allowed_user_ids: list[int] = Field(default_factory=list)
+    telegram_operator_ids: list[StrictInt] = Field(default_factory=list)
+    file_management_enabled: bool = False
     allowed_group_ids: list[int] = Field(default_factory=list)
     allowed_channel_ids: list[int] = Field(default_factory=list)
     matrix: MatrixConfig = Field(default_factory=MatrixConfig)
@@ -535,6 +537,21 @@ class AgentConfig(BaseModel):
             self.transports = [self.transport]
         else:
             self.transport = self.transports[0]
+        return self
+
+    @model_validator(mode="after")
+    def _validate_operator_mode(self) -> AgentConfig:
+        if not (self.file_management_enabled or self.telegram_operator_ids):
+            return self
+        if not self.telegram_operator_ids or any(uid <= 0 for uid in self.telegram_operator_ids):
+            msg = "Host management requires explicit positive telegram_operator_ids"
+            raise ValueError(msg)
+        if set(self.telegram_operator_ids) != set(self.allowed_user_ids):
+            msg = "Only explicit operators may have normal bot access when management is enabled"
+            raise ValueError(msg)
+        if self.transports != ["telegram"] or self.api.enabled or self.webhooks.enabled:
+            msg = "Operator mode requires Telegram only, with the direct API and webhooks disabled"
+            raise ValueError(msg)
         return self
 
     @property
