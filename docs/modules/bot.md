@@ -229,6 +229,22 @@ the polling offset and conversation state survive the refresh. A successful
 poll or an API error response resets the failure count. Authentication errors
 and competing pollers still need operator attention.
 
+## Local Telegram integration tests
+
+From the repository root, run `uv sync --locked --extra dev` and then
+`uv run --no-sync pytest -q tests/integration/test_telegram_e2e.py`. The normal
+pytest suite includes these tests.
+
+An aiohttp server on loopback accepts real aiogram requests, including the
+welcome photo upload. The polling scenario disconnects five requests, checks
+the update offset, and rate-limits a streaming edit. Other tests feed JSON
+updates through the same dispatcher to verify authorization, button callbacks,
+topic isolation, duplicate suppression, session recovery on timeout, and
+`/stop` during an active turn. Each test uses a temporary home, a synthetic
+bot token, and scripted provider subprocesses. No Telegram credentials,
+provider account or running ductor instance is needed. The simulation tests
+the protocol and bot behavior. Client rendering still needs a visual check.
+
 ## File safety
 
 Outbound file sends enforce `file_access` via `files.allowed_roots.resolve_allowed_roots(...)`.

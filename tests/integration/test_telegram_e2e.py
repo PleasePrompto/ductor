@@ -1,0 +1,369 @@
+"""Loopback Telegram Bot API, real aiogram dispatcher and provider parsers."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import socket
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+from aiogram.client.telegram import TelegramAPIServer
+from aiogram.utils.backoff import Backoff
+from aiohttp import web
+
+from ductor_bot.cli.auth import AuthResult, AuthStatus
+from ductor_bot.config import AgentConfig
+from ductor_bot.messenger.telegram.app import TelegramBot
+from ductor_bot.orchestrator.core import Orchestrator
+from ductor_bot.workspace.paths import DuctorPaths
+from tests.cli.process_fakes import fake_process, fake_streaming_process
+
+_TOKEN = "123456:local-test"
+_BOT = {"id": 123456, "is_bot": True, "first_name": "Ductor", "username": "ductor_test_bot"}
+_USER = {"id": 42, "is_bot": False, "first_name": "Alex"}
+_GROUP = -10012345
+_TIMESTAMP = 1770000000
+_AUTH = {"claude": AuthResult("claude", AuthStatus.AUTHENTICATED)}
+
+
+def _message(number: int, text: str, *, user=42, chat=42, topic=None) -> dict[str, Any]:
+    message = {
+        "message_id": number,
+        "date": _TIMESTAMP,
+        "chat": {"id": chat, "type": "supergroup" if chat < 0 else "private"},
+        "from": {**_USER, "id": user},
+        "text": text,
+    }
+    if topic is not None:
+        message.update(is_topic_message=True, message_thread_id=topic)
+    return {"update_id": number, "message": message}
+
+
+class TelegramAPI:
+    """A strict subset of the Bot API. Only the polling test supplies updates over HTTP."""
+
+    def __init__(self, bot: TelegramBot) -> None:
+        self.bot = bot
+        self.calls: list[tuple[str, dict[str, str]]] = []
+        self.messages: list[dict[str, Any]] = []
+        self.updates: asyncio.Queue[dict | None] = asyncio.Queue()
+        self.commands: list[dict] = []
+        self.unexpected: list[str] = []
+        self.reject_caption = False
+        self.rate_limit_edit = False
+        self.acknowledged = asyncio.Event()
+        self.last_update_id: int | None = None
+
+    def requests(self, method: str) -> list[dict[str, str]]:
+        return [payload for name, payload in self.calls if name == method]
+
+    async def dispatch(self, update: dict) -> None:
+        async with asyncio.timeout(5):
+            await self.bot.dispatcher.feed_raw_update(self.bot.bot_instance, update)
+
+    async def handle(self, request: web.Request) -> web.Response:
+        method = request.match_info["method"]
+        form = await request.post()
+        fields = {k: v for k, v in form.items() if isinstance(v, str)}
+        self.calls.append((method, fields))
+        result: object
+        if method == "getUpdates":
+            return await self._poll(request, fields)
+        if method == "getMe":
+            result = _BOT
+        elif method == "getMyCommands":
+            result = self.commands if "scope" not in fields else []
+        elif method == "setMyCommands":
+            self.commands = json.loads(fields["commands"])
+            result = True
+        elif method in {
+            "deleteWebhook",
+            "sendChatAction",
+            "setMessageReaction",
+            "answerCallbackQuery",
+            "deleteMessage",
+        }:
+            result = True
+        elif method in {
+            "sendMessage",
+            "sendPhoto",
+            "editMessageText",
+            "editMessageReplyMarkup",
+            "editMessageCaption",
+        }:
+            if method == "editMessageText" and self.rate_limit_edit:
+                self.rate_limit_edit = False
+                return web.json_response(
+                    {
+                        "ok": False,
+                        "error_code": 429,
+                        "description": "Too Many Requests",
+                        "parameters": {"retry_after": 1},
+                    },
+                    status=429,
+                )
+            if method == "sendPhoto":
+                upload = form[fields["photo"].removeprefix("attach://")]
+                assert isinstance(upload, web.FileField)
+                assert upload.file.read(8) == b"\x89PNG\r\n\x1a\n"
+                if self.reject_caption and "caption" in fields:
+                    return web.json_response(
+                        {"ok": False, "error_code": 400, "description": "Bad Request: caption"},
+                        status=400,
+                    )
+            result = self._record_message(fields)
+        else:
+            self.unexpected.append(method)
+            raise web.HTTPNotImplemented
+        return web.json_response({"ok": True, "result": result})
+
+    async def _poll(self, request: web.Request, fields: dict[str, str]) -> web.Response:
+        if fields.get("offset") == "-1":
+            return web.json_response({"ok": True, "result": []})
+        if self.last_update_id is not None and fields.get("offset") == str(self.last_update_id + 1):
+            self.acknowledged.set()
+        update = await self.updates.get()
+        if update is None:
+            assert request.transport is not None
+            request.transport.abort()
+            return web.Response()
+        return web.json_response({"ok": True, "result": [update]})
+
+    def _record_message(self, fields: dict[str, str]) -> dict[str, Any]:
+        chat = int(fields["chat_id"])
+        if "message_id" in fields:
+            # Edits target the original message and keep its topic and content.
+            msg = next(
+                m
+                for m in self.messages
+                if m["message_id"] == int(fields["message_id"]) and m["chat"]["id"] == chat
+            )
+            msg.pop("reply_markup", None)
+        else:
+            msg = {
+                "message_id": 1000 + len(self.messages),
+                "date": _TIMESTAMP,
+                "chat": {"id": chat, "type": "supergroup" if chat < 0 else "private"},
+                "from": _BOT,
+            }
+            self.messages.append(msg)
+        for key in ("text", "caption"):
+            if key in fields:
+                msg[key] = fields[key]
+        if "reply_markup" in fields:
+            msg["reply_markup"] = json.loads(fields["reply_markup"])
+        if "message_thread_id" in fields:
+            msg.update(is_topic_message=True, message_thread_id=int(fields["message_thread_id"]))
+        return msg
+
+
+@pytest.fixture(autouse=True)
+def provider(monkeypatch):
+    for module in ("cli.auth", "orchestrator.commands", "orchestrator.selectors.model_selector"):
+        monkeypatch.setattr(f"ductor_bot.{module}.check_all_auth", lambda: _AUTH)
+    monkeypatch.setattr("ductor_bot.cli.claude_provider.which", lambda _: "fake-claude")
+
+    async def spawn(binary, *args, **_kwargs):
+        assert binary == "fake-claude"
+        result = json.dumps(
+            {"type": "result", "session_id": "session-local", "result": "PONG"}
+        ).encode()
+        if "stream-json" in args:
+            return fake_streaming_process(
+                [
+                    b'{"type":"assistant","message":{"content":[{"type":"text","text":"PONG"}]}}\n',
+                    result + b"\n",
+                ]
+            )
+        return fake_process(stdout=result)
+
+    cli = AsyncMock(side_effect=spawn)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", cli)
+    return cli
+
+
+@pytest.fixture
+async def api(tmp_path, monkeypatch, aiohttp_server):
+    connect = socket.socket.connect
+
+    def loopback_only(sock, address):
+        if sock.family in {socket.AF_INET, socket.AF_INET6} and address[0] not in {
+            "127.0.0.1",
+            "::1",
+        }:
+            pytest.fail("Unexpected external network connection")
+        return connect(sock, address)
+
+    monkeypatch.setattr(socket.socket, "connect", loopback_only)
+    paths = DuctorPaths(ductor_home=tmp_path / "home")
+    paths.workspace.mkdir(parents=True)
+    for name in ("HOME", "USERPROFILE", "DUCTOR_HOME"):
+        monkeypatch.setenv(name, str(paths.ductor_home))
+    config = AgentConfig(
+        telegram_token=_TOKEN,
+        allowed_user_ids=[42],
+        allowed_group_ids=[_GROUP],
+        ductor_home=str(paths.ductor_home),
+        update_check=False,
+    )
+    bot = TelegramBot(config)
+    orch = Orchestrator(config, paths)
+    orch._providers.apply_auth_results(
+        _AUTH,
+        auth_status_enum=AuthStatus,
+        cli_service=orch.cli_service,
+    )
+    bot._orchestrator = orch
+    local = TelegramAPI(bot)
+    app = web.Application(client_max_size=10 * 1024 * 1024)
+    app.router.add_post(f"/bot{_TOKEN}/{{method}}", local.handle)
+    server = await aiohttp_server(app)
+    bot.bot_instance.session.api = TelegramAPIServer.from_base(str(server.make_url("/")))
+    try:
+        yield local
+    finally:
+        await bot.shutdown()
+        assert not local.unexpected
+
+
+async def test_poll_reconnects_keeps_offset_and_delivers_once(api, provider, monkeypatch):
+    # Fail five polls after one good update. Keep real networking and retries,
+    # skip only the accumulated backoff wait.
+    monkeypatch.setattr(Backoff, "asleep", AsyncMock())
+    api.rate_limit_edit = True
+    api.updates.put_nowait(_message(101, "denied", user=7, chat=7))
+    for _ in range(5):
+        api.updates.put_nowait(None)
+    api.last_update_id = 102
+    api.updates.put_nowait(_message(102, "ping"))
+    delivered = asyncio.Event()
+
+    @api.bot.dispatcher.update.outer_middleware()
+    async def finished(handler, event, data):
+        result = await handler(event, data)
+        if event.update_id == 102:
+            delivered.set()
+        return result
+
+    polling = asyncio.create_task(api.bot.run())
+    try:
+        async with asyncio.timeout(8):
+            await delivered.wait()
+            await api.acknowledged.wait()
+    finally:
+        if not polling.done():
+            await api.bot.dispatcher.stop_polling()
+        assert await polling == 0
+    assert [r.get("offset") for r in api.requests("getUpdates")] == [
+        "-1",
+        None,
+        *(["102"] * 6),
+        "103",
+    ]
+    assert api.commands
+    assert len(api.requests("sendMessage")) == 1
+    edits = api.requests("editMessageText")
+    assert len(edits) == 2
+    assert edits[0] == edits[1]
+    assert [m["text"] for m in api.messages] == ["PONG"]
+    provider.assert_awaited_once()
+
+
+@pytest.mark.parametrize("reject_caption", [False, True])
+async def test_start_upload_and_caption_fallback(api, provider, reject_caption):
+    api.reject_caption = reject_caption
+    await api.dispatch(_message(1, "/start"))
+    photos = api.requests("sendPhoto")
+    assert len(photos) == 1 + int(reject_caption)
+    assert ("caption" in photos[-1]) is not reject_caption
+    assert len(api.requests("sendMessage")) == int(reject_caption)
+    keyboard = api.messages[-1]["reply_markup"]["inline_keyboard"]
+    assert keyboard
+    assert all(0 < len(b["callback_data"].encode()) <= 64 for row in keyboard for b in row)
+    provider.assert_not_awaited()
+
+
+async def test_auth_buttons_and_topic_isolation(api, provider):
+    await api.dispatch(_message(1, "/start", user=7, chat=7))
+    await api.dispatch(_message(2, "ignored", chat=-123))
+    await api.dispatch(_message(3, "ignored", user=7, chat=_GROUP))
+    assert not api.calls
+    await api.dispatch(_message(4, "/effort", chat=_GROUP, topic=11))
+    selector = api.messages[-1]
+    assert selector["message_thread_id"] == 11
+    rows = selector["reply_markup"]["inline_keyboard"]
+    button = next(b for row in rows for b in row if b["text"] == "High")
+    callback = {
+        "id": "test",
+        "chat_instance": "local",
+        "message": selector,
+        "data": button["callback_data"],
+    }
+    await api.dispatch({"update_id": 5, "callback_query": {**callback, "from": {**_USER, "id": 7}}})
+    assert not api.requests("answerCallbackQuery")
+    await api.dispatch({"update_id": 6, "callback_query": {**callback, "from": _USER}})
+    assert api.requests("answerCallbackQuery")[0]["callback_query_id"] == "test"
+    assert int(api.requests("editMessageText")[0]["message_id"]) == selector["message_id"]
+    provider.assert_not_awaited()
+
+    api.bot.config.streaming.enabled = False
+    for number, topic in ((7, 11), (7, 11), (8, 12), (9, 11)):
+        await api.dispatch(_message(number, "ping", chat=_GROUP, topic=topic))
+    replies = [m for m in api.messages if m.get("text") == "PONG"]
+    assert [m["message_thread_id"] for m in replies] == [11, 12, 11]
+    assert provider.await_count == 3
+    first, second, resumed = (call.args for call in provider.await_args_list)
+    assert first[first.index("--effort") + 1] == "high"
+    assert second[second.index("--effort") + 1] == "medium"
+    assert "--resume" not in second
+    assert resumed[resumed.index("--resume") + 1] == "session-local"
+
+
+async def test_cli_timeout_preserves_session_for_next_message(api, provider):
+    api.bot.config.streaming.enabled = False
+    await api.dispatch(_message(1, "ping"))
+    spawn = provider.side_effect
+    stalled = fake_process()
+    stalled.communicate.side_effect = TimeoutError
+    provider.side_effect = [stalled]
+    await api.dispatch(_message(2, "slow request"))
+    assert "Timeout" in api.messages[-1]["text"]
+    provider.side_effect = spawn
+    await api.dispatch(_message(3, "continue"))
+    resumed = provider.await_args.args
+    assert resumed[resumed.index("--resume") + 1] == "session-local"
+    assert api.messages[-1]["text"] == "PONG"
+
+
+async def test_stop_interrupts_active_cli_without_waiting_for_chat_lock(api, provider, monkeypatch):
+    api.bot.config.streaming.enabled = False
+    running = asyncio.Event()
+    stopped = asyncio.Event()
+    process = fake_process()
+    process.returncode = None
+
+    async def blocked(**_kwargs):
+        running.set()
+        await stopped.wait()
+        return b'{"result":"late result"}', b""
+
+    def terminate(pid):
+        assert pid == process.pid
+        process.returncode = -15
+        stopped.set()
+
+    process.communicate.side_effect = blocked
+    provider.side_effect = [process]
+    monkeypatch.setattr("ductor_bot.cli.process_registry.terminate_process_tree", terminate)
+    monkeypatch.setattr("ductor_bot.cli.process_registry._SIGTERM_GRACE_SECONDS", 0)
+    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+        tasks.create_task(api.dispatch(_message(1, "ping")))
+        await running.wait()
+        await api.dispatch(_message(2, "/stop"))
+    assert stopped.is_set()
+    assert not api.bot.sequential.is_busy(42)
+    assert len(api.messages) == 1
+    assert "late result" not in api.messages[0]["text"]
+    provider.assert_awaited_once()
