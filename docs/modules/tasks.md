@@ -77,7 +77,8 @@ Resume behavior:
 
 Cancellation behavior:
 
-- `TaskHub.cancel()` and `cancel_all()` kill the registered subprocess tree first via `ProcessRegistry.kill_for_task(task_id)`
+- Waiting tasks can be cancelled from `/tasks` or `cancel_task.py`, even after a restart. Cancellation clears the pending question and preserves the resumable session.
+- For running tasks, `TaskHub.cancel()` and `cancel_all()` kill the registered subprocess tree first via `ProcessRegistry.kill_for_task(task_id)`
 - only after the subprocess is gone is the asyncio task cancelled, which avoids hanging streaming pipes
 
 ## Topic-aware routing

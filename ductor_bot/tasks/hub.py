@@ -358,8 +358,19 @@ class TaskHub:
         except Exception:
             logger.exception("Question delivery failed for task %s", entry.task_id)
 
+    def _cancel_waiting(self, task_id: str) -> bool:
+        """A waiting worker has already exited. Keep its session available for resume."""
+        entry = self._registry.get(task_id)
+        if entry is None or entry.status != "waiting":
+            return False
+        self._registry.update_status(
+            task_id, "cancelled", last_question="", completed_at=time.time()
+        )
+        logger.info("Cancelled waiting task id=%s", task_id)
+        return True
+
     async def cancel(self, task_id: str) -> bool:
-        """Cancel a running task. Returns True if cancelled.
+        """Cancel a running or waiting task. Returns True if cancelled.
 
         Kill order (per issue #92 / Pitfall 2): subprocess tree first so the
         CLI's streaming ``await`` unblocks, THEN asyncio task. Inverting this
@@ -368,6 +379,8 @@ class TaskHub:
         """
         inflight = self._in_flight.get(task_id)
         if inflight is None or inflight.asyncio_task is None or inflight.asyncio_task.done():
+            if self._cancel_waiting(task_id):
+                return True
             logger.info("Cancel requested for non-running task id=%s", task_id)
             return False
         registry = self._resolve_process_registry(inflight.entry.parent_agent)
@@ -376,11 +389,13 @@ class TaskHub:
         inflight.asyncio_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await inflight.asyncio_task
+        # A question may already be awaiting final delivery when cancel arrives.
+        self._cancel_waiting(task_id)
         logger.info("Task cancel accepted id=%s name='%s'", task_id, inflight.entry.name)
         return True
 
     async def cancel_all(self, chat_id: int) -> int:
-        """Cancel all running tasks for a chat.
+        """Cancel all running and waiting tasks for a chat.
 
         Kill order mirrors :meth:`cancel`: every task's subprocess tree is
         killed first (one ``kill_for_task`` per task) before any asyncio
@@ -396,8 +411,14 @@ class TaskHub:
                 and not inflight.asyncio_task.done()
             )
         ]
+        running_ids = {task_id for task_id, _, _ in targets}
+        waiting = sum(
+            self._cancel_waiting(entry.task_id)
+            for entry in self._registry.list_all(chat_id=chat_id)
+            if entry.status == "waiting" and entry.task_id not in running_ids
+        )
         if not targets:
-            return 0
+            return waiting
         for task_id, parent_agent, _ in targets:
             registry = self._resolve_process_registry(parent_agent)
             if registry is not None:
@@ -406,8 +427,11 @@ class TaskHub:
         for atask in cancelled:
             atask.cancel()
         await asyncio.gather(*cancelled, return_exceptions=True)
-        logger.info("Task cancel accepted for %d task(s) chat=%s", len(cancelled), chat_id)
-        return len(cancelled)
+        for task_id in running_ids:
+            self._cancel_waiting(task_id)
+        count = len(cancelled) + waiting
+        logger.info("Task cancel accepted for %d task(s) chat=%s", count, chat_id)
+        return count
 
     async def shutdown(self) -> None:
         """Cancel all in-flight tasks and clean up."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cancel a running background task.
+"""Cancel a running or waiting background task.
 
 Usage:
     python3 cancel_task.py TASK_ID

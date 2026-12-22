@@ -1291,3 +1291,46 @@ class TestAppendSystemPromptFiles:
         await hub.shutdown()
         request = cli.execute.await_args.args[0]
         assert request.append_system_prompt is None
+
+
+async def test_cancel_waiting_after_restart(registry: TaskRegistry, tmp_path: Path) -> None:
+    from ductor_bot.orchestrator.selectors.task_selector import (
+        handle_task_callback,
+        task_selector_start,
+    )
+
+    entry = registry.create(_submit(), "claude", "opus")
+    registry.update_status(entry.task_id, "waiting", last_question="Help?", session_id="sess")
+    restored = TaskRegistry(tmp_path / "tasks.json", tmp_path / "tasks")
+    processes = AsyncMock(spec=ProcessRegistry)
+    hub = TaskHub(
+        restored, DuctorPaths(tmp_path), config=_make_config(), process_registry=processes
+    )
+    button = f"tsc:cancel:{entry.task_id}"
+    view = task_selector_start(hub, entry.chat_id)
+    assert view.buttons
+    assert any(item.callback_data == button for row in view.buttons.rows for item in row)
+    await handle_task_callback(hub, 123, button)
+    assert await hub.cancel(entry.task_id)
+    assert not await hub.cancel(entry.task_id)
+    processes.kill_for_task.assert_not_awaited()
+    saved = TaskRegistry(tmp_path / "tasks.json", tmp_path / "tasks").get(entry.task_id)
+    assert saved is not None
+    assert saved.status == "cancelled"
+    assert saved.completed_at > 0
+    assert not saved.last_question
+    assert saved.session_id == "sess"
+
+
+async def test_cancel_all_includes_waiting_in_this_chat(
+    registry: TaskRegistry, tmp_path: Path
+) -> None:
+    hub = TaskHub(registry, DuctorPaths(tmp_path), config=_make_config())
+    for chat_id in (42, 42, 43):
+        submit = _submit()
+        submit.chat_id = chat_id
+        entry = registry.create(submit, "codex", "test")
+        registry.update_status(entry.task_id, "waiting")
+    assert await hub.cancel_all(42) == 2
+    assert await hub.cancel_all(42) == 0
+    assert entry.status == "waiting"
