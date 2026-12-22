@@ -44,6 +44,8 @@ jobs:
         with:
           version: "0.13.14"
           enable-cache: false
+      - name: Test dependency review policy
+        run: bash .github/scripts/test-review-dependencies.sh
       - name: Audit locked packages and guard the unused Pillow ImageMath path
         run: |
           if git grep -n ImageMath -- 'ductor_bot/*.py'; then exit 1; fi
@@ -57,7 +59,7 @@ jobs:
         os: [ubuntu-latest]
         python: ['3.11', '3.12', '3.13', '3.14', '3.15']
         include:
-          - os: macos-latest
+          - os: macos-26-intel
             python: '3.13'
           - os: windows-latest
             python: '3.13'
