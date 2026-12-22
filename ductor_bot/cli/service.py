@@ -167,7 +167,9 @@ class CLIService:
 
     def update_default_model(self, model: str) -> None:
         """Update the default model after /model switch."""
-        self._config = replace(self._config, default_model=model)
+        self._config = replace(
+            self._config, default_model=model, provider=self._models.provider_for(model)
+        )
 
     def update_reasoning_effort(self, effort: str) -> None:
         """Update the default reasoning effort after wizard selection."""
@@ -357,7 +359,9 @@ class CLIService:
         if request.provider_override:
             return request.provider_override, request.model_override or ""
         model = request.model_override or self._config.default_model
-        return self._models.provider_for(model), model
+        return self._models.resolve_provider(
+            model, default_model=self._config.default_model, provider=self._config.provider
+        ), model
 
     def _make_cli(self, request: AgentRequest) -> BaseCLI:
         """Create a BaseCLI instance for the given request."""

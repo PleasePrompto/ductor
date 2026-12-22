@@ -3,6 +3,7 @@
 # -- Session management -------------------------------------------------------
 
 [session]
+model_unavailable = "Codex cannot use {model} with this account. Choose another model with /model. Your session is saved."
 error_header = "**Session Error**"
 error_body = """\
 [{model}] An error occurred.

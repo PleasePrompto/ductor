@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from ductor_bot.cli.base import CLIConfig
 from ductor_bot.cli.claude_provider import ClaudeCodeCLI
 from ductor_bot.cli.codex_provider import CodexCLI
@@ -12,12 +14,12 @@ from ductor_bot.cli.gemini_provider import GeminiCLI
 
 
 def test_create_cli_returns_claude_by_default() -> None:
-    cli = create_cli(CLIConfig(provider="claude"))
+    cli = create_cli(CLIConfig(provider="claude", docker_container="test"))
     assert isinstance(cli, ClaudeCodeCLI)
 
 
 def test_create_cli_returns_codex() -> None:
-    cli = create_cli(CLIConfig(provider="codex"))
+    cli = create_cli(CLIConfig(provider="codex", docker_container="test"))
     assert isinstance(cli, CodexCLI)
 
 
@@ -30,6 +32,7 @@ def test_create_cli_returns_gemini() -> None:
     assert isinstance(cli, GeminiCLI)
 
 
-def test_create_cli_unknown_provider_returns_claude() -> None:
-    cli = create_cli(CLIConfig(provider="unknown"))
-    assert isinstance(cli, ClaudeCodeCLI)
+@pytest.mark.parametrize("provider", ["unknown", "", "codex/opus"])
+def test_create_cli_rejects_unknown_provider(provider: str) -> None:
+    with pytest.raises(ValueError, match="Unsupported provider"):
+        create_cli(CLIConfig(provider=provider))

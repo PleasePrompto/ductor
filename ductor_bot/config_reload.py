@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -189,13 +188,9 @@ class ConfigReloader:
     def _load_config(self, raw: bytes) -> AgentConfig | None:
         """Load and validate config.json. Returns None on error."""
         try:
-            data = json.loads(raw)
-            return AgentConfig(**data)
-        except (OSError, json.JSONDecodeError) as exc:
-            logger.warning("Config reload failed (file error): %s", exc)
-            return None
+            return AgentConfig.model_validate_json(raw)
         except ValidationError as exc:
-            logger.warning("Config reload failed (validation): %s", exc)
+            logger.warning("Config reload failed validation (%d errors)", exc.error_count())
             return None
 
     def _apply_hot(self, new_config: AgentConfig, hot: dict[str, Any]) -> None:

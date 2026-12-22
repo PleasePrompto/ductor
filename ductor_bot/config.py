@@ -649,6 +649,12 @@ class ModelRegistry:
     Codex models are discovered dynamically at runtime.
     """
 
+    def resolve_provider(self, model: str, *, default_model: str, provider: str) -> str:
+        """Respect the selected CLI, including custom and overlapping model IDs."""
+        if model == default_model and provider:
+            return provider
+        return self.provider_for(model)
+
     @staticmethod
     def provider_for(model_id: str) -> str:
         """Return the provider for a model ID.

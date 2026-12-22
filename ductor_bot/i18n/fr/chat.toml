@@ -4,6 +4,7 @@
 # -- Gestion des sessions ------------------------------------------------------
 
 [session]
+model_unavailable = "Codex ne peut pas utiliser {model} avec ce compte. Choisissez un autre modèle avec /model. La session est conservée."
 error_header = "**Erreur de session**"
 error_body = """\
 [{model}] Quelque chose a mal tourné.

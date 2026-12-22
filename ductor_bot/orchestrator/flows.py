@@ -22,7 +22,11 @@ from ductor_bot.log_context import set_log_context
 from ductor_bot.orchestrator.hooks import HookContext
 from ductor_bot.orchestrator.registry import OrchestratorResult
 from ductor_bot.session import SessionData, SessionKey
-from ductor_bot.text.response_format import session_error_text, timeout_error_text
+from ductor_bot.text.response_format import (
+    is_model_unavailable,
+    session_error_text,
+    timeout_error_text,
+)
 from ductor_bot.workspace.loader import build_appended_files_block, read_mainmemory
 
 if TYPE_CHECKING:
@@ -213,9 +217,13 @@ async def _reset_on_error(
     """Kill processes, preserve session, return user-facing error."""
     await orch._process_registry.kill_by_chat_topic(key.chat_id, key.topic_id)
     logger.warning("Session error preserved model=%s provider=%s", model_name, provider_name)
-    return OrchestratorResult(
-        text=session_error_text(model_name, cli_detail),
-    )
+    if provider_name == "codex" and is_model_unavailable(cli_detail):
+        observer = orch._observers.codex_cache_obs
+        if observer:
+            await observer.refresh()
+            orch._observers.codex_cache = observer.get_cache()
+        return OrchestratorResult(text=t("session.model_unavailable", model=model_name))
+    return OrchestratorResult(text=session_error_text(model_name, cli_detail))
 
 
 async def _handle_timeout(
@@ -393,8 +401,7 @@ async def _recover_session(
     When callbacks are set in *ctx.cbs*, the retry uses streaming execution.
     """
     logger.warning("recovery.%s chat=%s action=retry", ctx.reason, key.chat_id)
-    model_name = ctx.model_override or orch._config.model
-    provider_name = orch.models.provider_for(model_name)
+    model_name, provider_name = orch.resolve_runtime_target(ctx.model_override)
     await orch._process_registry.kill_by_chat_topic(key.chat_id, key.topic_id)
     orch._process_registry.clear_topic_abort(key.chat_id, key.topic_id)
     await orch._sessions.reset_provider_session(key, provider=provider_name, model=model_name)
@@ -421,9 +428,8 @@ async def _recover_session(
 
 def _request_target(orch: Orchestrator, request: AgentRequest) -> tuple[str, str]:
     """Return the effective model/provider target of a prepared request."""
-    model_name = request.model_override or orch._config.model
-    provider_name = request.provider_override or orch.models.provider_for(model_name)
-    return model_name, provider_name
+    model_name, provider = orch.resolve_runtime_target(request.model_override)
+    return model_name, request.provider_override or provider
 
 
 def _begin_inflight(

@@ -12,6 +12,11 @@ class CodexCacheObserver(BaseModelCacheObserver[CodexModelCache]):
     Loads initial cache at startup and refreshes every 60 minutes.
     """
 
+    async def refresh(self) -> None:
+        """Immediately reload the catalog after an account rejects a model."""
+        self._cache = await self._load_cache(initial=True)
+        self._on_cache_loaded()
+
     def _provider_name(self) -> str:
         return "Codex"
 

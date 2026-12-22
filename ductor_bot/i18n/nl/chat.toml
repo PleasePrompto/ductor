@@ -4,6 +4,7 @@
 # -- Sessiebeheer -----------------------------------------------------------------
 
 [session]
+model_unavailable = "Codex kan {model} niet gebruiken met dit account. Kies een ander model met /model. Je sessie blijft bewaard."
 error_header = "**Sessiefout**"
 error_body = """\
 [{model}] Er ging iets mis.
