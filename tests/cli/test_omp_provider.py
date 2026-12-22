@@ -65,11 +65,13 @@ def omp(tmp_path, monkeypatch):
     if os.name != "posix":
         pytest.skip("CLI stub uses POSIX executable permissions")
     script = tmp_path / "omp"
-    script.write_text(f"#!{sys.executable}\n{_STUB}")
+    script.write_text(f"#!/usr/bin/env python3\n{_STUB}")
     script.chmod(0o700)
     for name in ("HOME", "USERPROFILE", "DUCTOR_HOME"):
         monkeypatch.setenv(name, str(tmp_path))
-    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.defpath)
+    monkeypatch.setenv(
+        "PATH", os.pathsep.join((str(tmp_path), str(Path(sys.executable).parent), os.defpath))
+    )
     return CLIService(
         config=CLIServiceConfig(
             working_dir=str(tmp_path),
