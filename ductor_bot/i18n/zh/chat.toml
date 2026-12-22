@@ -3,6 +3,7 @@
 # -- Session management -------------------------------------------------------
 
 [session]
+model_unavailable = "此账号无法在 Codex 中使用 {model}。请通过 /model 选择其他模型。会话已保存。"
 error_header = "**会话错误**"
 error_body = """\
 [{model}] 发生错误。
@@ -278,7 +279,7 @@ unknown_action = "未知操作。已刷新定时任务列表。"
 # -- Welcome (Telegram) -------------------------------------------------------
 
 [welcome]
-header = "**欢迎使用 ductor.dev{name}！**"
+header = "**欢迎使用 ductor{name}！**"
 tagline = """\
 随时部署，随手自动化。
 Claude Code、Codex 与 Gemini —— 直接在 Telegram 里用。"""
@@ -294,7 +295,7 @@ btn_system = "看看这台机器！"
 btn_who = "你是谁？我是谁？"
 
 prompt_know = """\
-嘿，我刚装好 ductor.dev，希望你先了解我。 \
+嘿，我刚装好 ductor，希望你先了解我。 \
 请询问合作所需的信息：我的名字、在做什么、正在推进的项目、沟通偏好。 \
 把了解到的内容写入记忆。"""
 prompt_system = """\
@@ -308,7 +309,7 @@ prompt_who = """\
 # -- Info ----------------------------------------------------------------------
 
 [info]
-header = "**ductor.dev**"
+header = "**ductor**"
 version = "版本：`{version}`"
 telegram_description = "在 Telegram 上使用 AI 编程智能体（Claude、Codex、Gemini）。\n命名会话、持久记忆、定时任务、Webhook、实时流式输出。"
 matrix_description = "在 Matrix 上使用 AI 编程智能体（Claude、Codex、Gemini）。\n命名会话、持久记忆、定时任务、Webhook、实时流式输出。"

@@ -2,7 +2,7 @@
 
 [common]
 cancelled = "[dim]已取消设置。[/dim]"
-subtitle = "ductor.dev"
+subtitle = "ductor"
 
 [cli_backends]
 title = "CLI 后端"
