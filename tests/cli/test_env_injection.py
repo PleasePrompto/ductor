@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from ductor_bot.cli.base import CLIConfig, docker_wrap
+from ductor_bot.cli.codex_provider import CodexCLI
 from ductor_bot.cli.executor import build_subprocess_env
 from ductor_bot.infra.env_secrets import clear_cache
 
@@ -91,67 +95,70 @@ def test_docker_wrap_sets_task_id_for_task_label(tmp_path: Path) -> None:
         process_label="task:abc123",
     )
     clear_cache()
-    cmd, _ = docker_wrap(["codex"], config)
+    with docker_wrap(["codex"], config) as (cmd, _):
+        assert "DUCTOR_TASK_ID=abc123" in cmd
 
-    assert "DUCTOR_TASK_ID=abc123" in cmd
 
-
-def test_docker_wrap_injects_secrets(tmp_path: Path) -> None:
-    """Docker wrap should include .env secrets as -e flags."""
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    env_file = tmp_path / ".env"
-    env_file.write_text("PPLX_API_KEY=sk-test\n")
-
-    config = CLIConfig(
-        working_dir=str(workspace),
-        docker_container="test-container",
+def test_docker_secrets_stay_out_of_argv_and_client_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DOCKER_HOST", raising=False)
+    monkeypatch.delenv("EXAMPLE_TOKEN", raising=False)
+    monkeypatch.setenv("EXISTING_VAR", "from-host")
+    (tmp_path / ".env").write_text(
+        'export EXAMPLE_TOKEN="hello # world=two"\n'
+        "DOCKER_HOST=untrusted\nEXISTING_VAR=from-dotenv\nGEMINI_API_KEY=from-dotenv\n"
     )
-    clear_cache()
-    with patch.dict("os.environ", {}, clear=False):
-        cmd, cwd = docker_wrap(["gemini"], config)
-
-    assert cwd is None  # Docker mode
-    assert "PPLX_API_KEY=sk-test" in cmd
-
-
-def test_docker_wrap_does_not_override_host_env(tmp_path: Path) -> None:
-    """Secrets already in host env must not be duplicated in Docker."""
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    env_file = tmp_path / ".env"
-    env_file.write_text("EXISTING_VAR=from-dotenv\n")
-
     config = CLIConfig(
-        working_dir=str(workspace),
-        docker_container="test-container",
+        working_dir=tmp_path / "workspace",
+        docker_container="sandbox",
+        transcribe_command="example --credential hidden",
     )
-    clear_cache()
-    with patch.dict("os.environ", {"EXISTING_VAR": "from-host"}, clear=False):
-        cmd, _ = docker_wrap(["gemini"], config)
+    extra = {"GEMINI_API_KEY": "from-provider"}
+    with docker_wrap(["gemini"], config, extra_env=extra) as (cmd, cwd):
+        assert cwd is None
+        assert "hidden" not in str(cmd)
+        assert "from-provider" not in str(cmd)
+        assert "hello #" not in str(cmd)
+        assert "untrusted" not in str(cmd)
+        assert "DOCKER_HOST" not in os.environ
+        env_path = Path(cmd[cmd.index("--env-file") + 1])
+        if os.name == "posix":
+            assert env_path.stat().st_mode & 0o077 == 0
+        assert set(env_path.read_text().splitlines()) == {
+            "EXAMPLE_TOKEN=hello # world=two",
+            "DOCKER_HOST=untrusted",
+            "GEMINI_API_KEY=from-provider",
+            "DUCTOR_TRANSCRIBE_COMMAND=example --credential hidden",
+        }
+    assert not env_path.exists()
 
-    # The .env value should NOT appear (host env takes precedence).
-    assert "EXISTING_VAR=from-dotenv" not in cmd
+
+async def test_docker_env_cleanup_on_spawn_failure(tmp_path: Path) -> None:
+    config = CLIConfig(working_dir=tmp_path, docker_container="sandbox")
+    (tmp_path / ".env").write_text("API_SECRET_FOR_TEST=secret")
+    env_paths: list[Path] = []
+
+    def fail_spawn(*args: str, **_kwargs: object) -> None:
+        assert "secret" not in str(args)
+        env_path = Path(args[args.index("--env-file") + 1])
+        assert env_path.is_file()
+        env_paths.append(env_path)
+        raise OSError("spawn failure")
+
+    with (
+        patch("asyncio.create_subprocess_exec", side_effect=fail_spawn),
+        pytest.raises(OSError, match="spawn failure"),
+    ):
+        await CodexCLI(config).send("hi")
+    assert len(env_paths) == 1
+    assert not env_paths[0].exists()
 
 
-def test_docker_wrap_provider_extra_env_wins(tmp_path: Path) -> None:
-    """Provider-specific extra_env must override .env values."""
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    env_file = tmp_path / ".env"
-    env_file.write_text("GEMINI_API_KEY=from-dotenv\n")
-
-    config = CLIConfig(
-        working_dir=str(workspace),
-        docker_container="test-container",
-    )
-    clear_cache()
-    with patch.dict("os.environ", {}, clear=False):
-        cmd, _ = docker_wrap(
-            ["gemini"],
-            config,
-            extra_env={"GEMINI_API_KEY": "from-provider"},
-        )
-
-    assert "GEMINI_API_KEY=from-provider" in cmd
-    assert "GEMINI_API_KEY=from-dotenv" not in cmd
+def test_docker_rejects_multiline_extra_env(tmp_path: Path) -> None:
+    config = CLIConfig(working_dir=tmp_path, docker_container="sandbox")
+    with (
+        pytest.raises(ValueError, match="environment"),
+        docker_wrap(["gemini"], config, extra_env={"GEMINI_API_KEY": "key\nOTHER=unsafe"}),
+    ):
+        pytest.fail("invalid secret accepted")

@@ -164,14 +164,6 @@ class CodexCLI(BaseCLI):
         cmd.append("-")
         return cmd
 
-    def _docker_wrap(self, cmd: list[str]) -> tuple[list[str], str | None]:
-        """Keep stdin open for Dockerized Codex so piped prompts reach the CLI."""
-        return docker_wrap(
-            cmd,
-            self._config,
-            interactive=True,
-        )
-
     async def send(
         self,
         prompt: str,
@@ -185,21 +177,21 @@ class CodexCLI(BaseCLI):
             logger.debug("continue_session is not supported by Codex CLI, ignoring")
         final_prompt = self._compose_prompt(prompt)
         cmd = self._build_command(prompt, resume_session, json_output=True)
-        exec_cmd, use_cwd = self._docker_wrap(cmd)
-        _log_cmd(exec_cmd)
-        return await run_oneshot_subprocess(
-            config=self._config,
-            spec=SubprocessSpec(
-                exec_cmd,
-                use_cwd,
-                prompt,
-                timeout_seconds,
-                timeout_controller,
-                stdin_text=final_prompt,
-            ),
-            parse_output=self._parse_output,
-            provider_label="Codex",
-        )
+        with docker_wrap(cmd, self._config, interactive=True) as (exec_cmd, use_cwd):
+            _log_cmd(exec_cmd)
+            return await run_oneshot_subprocess(
+                config=self._config,
+                spec=SubprocessSpec(
+                    exec_cmd,
+                    use_cwd,
+                    prompt,
+                    timeout_seconds,
+                    timeout_controller,
+                    stdin_text=final_prompt,
+                ),
+                parse_output=self._parse_output,
+                provider_label="Codex",
+            )
 
     async def send_streaming(
         self,
@@ -212,46 +204,46 @@ class CodexCLI(BaseCLI):
         """Send a prompt and yield stream events as they arrive."""
         final_prompt = self._compose_prompt(prompt)
         cmd = self._build_command(prompt, resume_session, json_output=True)
-        exec_cmd, use_cwd = self._docker_wrap(cmd)
-        _log_cmd(exec_cmd, streaming=True)
+        with docker_wrap(cmd, self._config, interactive=True) as (exec_cmd, use_cwd):
+            _log_cmd(exec_cmd, streaming=True)
 
-        state = _StreamState()
-        thinking_filter = CodexThinkingFilter()
+            state = _StreamState()
+            thinking_filter = CodexThinkingFilter()
 
-        async def line_handler(line: str) -> AsyncGenerator[StreamEvent, None]:
-            if not line:
-                return
-            for raw_event in parse_codex_stream_event(line):
-                for event in thinking_filter.process(raw_event):
+            async def line_handler(line: str) -> AsyncGenerator[StreamEvent, None]:
+                if not line:
+                    return
+                for raw_event in parse_codex_stream_event(line):
+                    for event in thinking_filter.process(raw_event):
+                        state.track(event)
+                        yield event
+                for event in thinking_filter.flush():
                     state.track(event)
                     yield event
-            for event in thinking_filter.flush():
-                state.track(event)
+
+            async def post_handler(result: SubprocessResult) -> AsyncGenerator[StreamEvent, None]:
+                yield _codex_final_result(
+                    result,
+                    state.accumulated_text,
+                    state.thread_id,
+                    state.last_error_message,
+                )
+
+            async for event in run_streaming_subprocess(
+                config=self._config,
+                spec=SubprocessSpec(
+                    exec_cmd,
+                    use_cwd,
+                    prompt,
+                    timeout_seconds,
+                    timeout_controller,
+                    stdin_text=final_prompt,
+                ),
+                line_handler=line_handler,
+                provider_label="Codex",
+                post_handler=post_handler,
+            ):
                 yield event
-
-        async def post_handler(result: SubprocessResult) -> AsyncGenerator[StreamEvent, None]:
-            yield _codex_final_result(
-                result,
-                state.accumulated_text,
-                state.thread_id,
-                state.last_error_message,
-            )
-
-        async for event in run_streaming_subprocess(
-            config=self._config,
-            spec=SubprocessSpec(
-                exec_cmd,
-                use_cwd,
-                prompt,
-                timeout_seconds,
-                timeout_controller,
-                stdin_text=final_prompt,
-            ),
-            line_handler=line_handler,
-            provider_label="Codex",
-            post_handler=post_handler,
-        ):
-            yield event
 
     @staticmethod
     def _parse_output(

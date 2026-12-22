@@ -47,9 +47,8 @@ export MY_VAR="quoted value"
 
 Propagation:
 
-- host CLI execution: merged into subprocess env via `_build_subprocess_env()`
-- Docker exec: injected as `-e` flags via `docker_wrap()`
-- Docker container creation: injected as `-e` flags via `_start_container()`
+- host CLI execution uses `build_subprocess_env()`
+- Docker uses a private, temporary `--env-file` for `docker run` and `docker exec`. ductor removes the temporary file when the command ends. Values stay out of process arguments and the Docker client environment. Users with access to the Docker daemon can still read the container configuration via `docker inspect`.
 - sub-agents and background tasks: inherited through the same execution paths
 
 Priority (highest to lowest):

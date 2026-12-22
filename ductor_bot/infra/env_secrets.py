@@ -17,6 +17,10 @@ effect on the next CLI invocation without a bot restart.
 from __future__ import annotations
 
 import logging
+import os
+import tempfile
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -107,3 +111,37 @@ def clear_cache() -> None:
     _cache = None
     _cache_path = None
     _cache_mtime = 0.0
+
+
+@contextmanager
+def docker_env_file(
+    env_file: Path, overrides: Mapping[str, str] | None = None
+) -> Iterator[list[str]]:
+    """Pass container variables privately without changing the Docker client's environment."""
+    values = {k: v for k, v in load_env_secrets(env_file).items() if k not in os.environ}
+    if overrides:
+        values.update(overrides)
+    if not values:
+        yield []
+        return
+
+    # Serialize the already parsed dotenv values. Passing the original file
+    # directly would change handling of quoted values, comments and precedence.
+    with tempfile.TemporaryDirectory(prefix="ductor-env-") as directory:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=directory, delete=False
+        ) as stream:
+            for key, value in values.items():
+                if (
+                    not key
+                    or key.startswith("#")
+                    or "=" in key
+                    or any(char.isspace() for char in key)
+                    or "\x00" in key
+                    or any(char in value for char in "\r\n\x00")
+                ):
+                    msg = "Invalid Docker environment variable. Use one key and value per line."
+                    raise ValueError(msg)
+                stream.write(f"{key}={value}\n")
+        # Close before the Docker client opens it (required on Windows).
+        yield ["--env-file", stream.name]

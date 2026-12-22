@@ -7,7 +7,7 @@ import contextlib
 import json
 import logging
 import os
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Iterator
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -163,42 +163,42 @@ class GeminiCLI(BaseCLI):
 
         system_prompt_path = self._create_system_prompt_path()
         try:
-            exec_cmd, use_cwd, subprocess_env = self._resolve_exec(cmd, system_prompt_path)
-            _log_cmd(exec_cmd)
+            with self._resolve_exec(cmd, system_prompt_path) as (exec_cmd, use_cwd, subprocess_env):
+                _log_cmd(exec_cmd)
 
-            process = await asyncio.create_subprocess_exec(
-                *exec_cmd,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                cwd=use_cwd,
-                env=subprocess_env,
-                creationflags=_CREATION_FLAGS,
-            )
-
-            reg, tracked = self._track_process(process)
-            try:
-                stdout, stderr = await _communicate_with_timeout(
-                    process,
-                    prompt,
-                    timeout_seconds=timeout_seconds or _DEFAULT_TIMEOUT,
-                    timeout_controller=timeout_controller,
+                process = await asyncio.create_subprocess_exec(
+                    *exec_cmd,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    cwd=use_cwd,
+                    env=subprocess_env,
+                    creationflags=_CREATION_FLAGS,
                 )
-            except TimeoutError:
-                logger.warning("Gemini send timed out")
-                force_kill_process_tree(process.pid)
-                stdout, stderr = await process.communicate()
-                return CLIResponse(
-                    result="Timeout",
-                    is_error=True,
-                    timed_out=True,
-                    returncode=process.returncode,
-                    stderr=stderr.decode(errors="replace")[:2000] if stderr else "",
-                )
-            finally:
-                self._untrack_process(reg, tracked)
 
-            return _parse_response(stdout, stderr, process.returncode)
+                reg, tracked = self._track_process(process)
+                try:
+                    stdout, stderr = await _communicate_with_timeout(
+                        process,
+                        prompt,
+                        timeout_seconds=timeout_seconds or _DEFAULT_TIMEOUT,
+                        timeout_controller=timeout_controller,
+                    )
+                except TimeoutError:
+                    logger.warning("Gemini send timed out")
+                    force_kill_process_tree(process.pid)
+                    stdout, stderr = await process.communicate()
+                    return CLIResponse(
+                        result="Timeout",
+                        is_error=True,
+                        timed_out=True,
+                        returncode=process.returncode,
+                        stderr=stderr.decode(errors="replace")[:2000] if stderr else "",
+                    )
+                finally:
+                    self._untrack_process(reg, tracked)
+
+                return _parse_response(stdout, stderr, process.returncode)
         finally:
             await _cleanup_file(system_prompt_path)
 
@@ -219,59 +219,59 @@ class GeminiCLI(BaseCLI):
 
         system_prompt_path = self._create_system_prompt_path()
         try:
-            exec_cmd, use_cwd, subprocess_env = self._resolve_exec(cmd, system_prompt_path)
-            _log_cmd(exec_cmd, streaming=True)
+            with self._resolve_exec(cmd, system_prompt_path) as (exec_cmd, use_cwd, subprocess_env):
+                _log_cmd(exec_cmd, streaming=True)
 
-            process = await asyncio.create_subprocess_exec(
-                *exec_cmd,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                cwd=use_cwd,
-                env=subprocess_env,
-                limit=4 * 1024 * 1024,
-                creationflags=_CREATION_FLAGS,
-            )
+                process = await asyncio.create_subprocess_exec(
+                    *exec_cmd,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    cwd=use_cwd,
+                    env=subprocess_env,
+                    limit=4 * 1024 * 1024,
+                    creationflags=_CREATION_FLAGS,
+                )
 
-            if process.stderr is None:
-                msg = "Gemini subprocess created without stderr pipe"
-                raise RuntimeError(msg)
+                if process.stderr is None:
+                    msg = "Gemini subprocess created without stderr pipe"
+                    raise RuntimeError(msg)
 
-            stderr_task = asyncio.create_task(process.stderr.read())
-            reg, tracked = self._track_process(process)
-            state = _GeminiStreamState(last_session_id=resume_session)
-            timed_out = False
+                stderr_task = asyncio.create_task(process.stderr.read())
+                reg, tracked = self._track_process(process)
+                state = _GeminiStreamState(last_session_id=resume_session)
+                timed_out = False
 
-            try:
-                await _feed_prompt(process, prompt)
                 try:
-                    async for event in self._stream_events(
-                        process,
-                        state,
-                        timeout_seconds,
-                        timeout_controller=timeout_controller,
-                    ):
-                        yield event
-                except TimeoutError:
-                    timed_out = True
-                    yield ResultEvent(
-                        type="result",
-                        result="Timeout",
-                        is_error=True,
-                        session_id=state.last_session_id,
-                    )
-            finally:
-                stderr_bytes = await _finish_stream_process(process, stderr_task)
-                self._untrack_process(reg, tracked)
+                    await _feed_prompt(process, prompt)
+                    try:
+                        async for event in self._stream_events(
+                            process,
+                            state,
+                            timeout_seconds,
+                            timeout_controller=timeout_controller,
+                        ):
+                            yield event
+                    except TimeoutError:
+                        timed_out = True
+                        yield ResultEvent(
+                            type="result",
+                            result="Timeout",
+                            is_error=True,
+                            session_id=state.last_session_id,
+                        )
+                finally:
+                    stderr_bytes = await _finish_stream_process(process, stderr_task)
+                    self._untrack_process(reg, tracked)
 
-            final_event = _build_stream_exit_event(
-                returncode=process.returncode,
-                stderr_bytes=stderr_bytes,
-                state=state,
-            )
-            was_aborted = _stream_aborted(reg, self._config.chat_id, self._config.topic_id)
-            if final_event is not None and not timed_out and not was_aborted:
-                yield final_event
+                final_event = _build_stream_exit_event(
+                    returncode=process.returncode,
+                    stderr_bytes=stderr_bytes,
+                    state=state,
+                )
+                was_aborted = _stream_aborted(reg, self._config.chat_id, self._config.topic_id)
+                if final_event is not None and not timed_out and not was_aborted:
+                    yield final_event
         finally:
             await _cleanup_file(system_prompt_path)
 
@@ -360,27 +360,18 @@ class GeminiCLI(BaseCLI):
 
         return extra
 
+    @contextlib.contextmanager
     def _resolve_exec(
         self,
         cmd: list[str],
         system_prompt_path: str | None,
-    ) -> tuple[list[str], str | None, dict[str, str] | None]:
-        """Resolve command, cwd, and env for subprocess execution.
-
-        Returns ``(exec_cmd, use_cwd, subprocess_env)``.  In Docker mode
-        ``subprocess_env`` is ``None`` (inherit host env for the ``docker``
-        binary) and Gemini-specific vars are forwarded via ``-e`` flags.
-        """
-        if self._config.docker_container:
-            extra_env = self._docker_extra_env(system_prompt_path)
-            exec_cmd, use_cwd = docker_wrap(
-                cmd, self._config, extra_env=extra_env, interactive=True
-            )
-            return exec_cmd, use_cwd, None
-
-        env = self._prepare_env(system_prompt_path)
-        exec_cmd, use_cwd = docker_wrap(cmd, self._config)
-        return exec_cmd, use_cwd, env
+    ) -> Iterator[tuple[list[str], str | None, dict[str, str] | None]]:
+        """Keep provider credentials in the target environment only."""
+        docker = bool(self._config.docker_container)
+        extra = self._docker_extra_env(system_prompt_path) if docker else None
+        env = None if docker else self._prepare_env(system_prompt_path)
+        with docker_wrap(cmd, self._config, extra_env=extra, interactive=True) as (wrapped, cwd):
+            yield wrapped, cwd, env
 
     def _track_process(
         self,

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncGenerator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -386,19 +385,11 @@ class TestSend:
     async def test_windows_docker_keeps_stdin_open(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("ductor_bot.cli.claude_provider._IS_WINDOWS", True)
         cli = _make_cli(monkeypatch, docker_container="sandbox-1")
-        wrapped = (["docker", "exec", "-i", "sandbox-1", "claude"], None)
-        response = _parse_response(json.dumps({"result": "OK"}).encode(), b"", 0)
-
-        with (
-            patch("ductor_bot.cli.claude_provider.docker_wrap", return_value=wrapped) as wrap,
-            patch(
-                "ductor_bot.cli.claude_provider.run_oneshot_subprocess",
-                AsyncMock(return_value=response),
-            ),
-        ):
+        proc = _fake_process(stdout=b'{"result":"OK"}')
+        with patch(_EXEC_PATH, return_value=proc) as spawn:
             await cli.send("hello")
 
-        assert wrap.call_args.kwargs["interactive"] is True
+        assert spawn.call_args.args[:3] == ("docker", "exec", "-i")
 
     async def test_stderr_captured_in_response(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cli = _make_cli(monkeypatch)
@@ -582,21 +573,11 @@ class TestSendStreaming:
     ) -> None:
         monkeypatch.setattr("ductor_bot.cli.claude_provider._IS_WINDOWS", True)
         cli = _make_cli(monkeypatch, docker_container="sandbox-1")
-        wrapped = (["docker", "exec", "-i", "sandbox-1", "claude"], None)
-
-        async def _empty_stream(
-            *_args: object, **_kwargs: object
-        ) -> AsyncGenerator[StreamEvent, None]:
-            if False:
-                yield ResultEvent(type="result")
-
-        with (
-            patch("ductor_bot.cli.claude_provider.docker_wrap", return_value=wrapped) as wrap,
-            patch("ductor_bot.cli.claude_provider.run_streaming_subprocess", _empty_stream),
-        ):
+        proc = _fake_streaming_process([], returncode=0)
+        with patch(_EXEC_PATH, return_value=proc) as spawn:
             await _collect_stream(cli)
 
-        assert wrap.call_args.kwargs["interactive"] is True
+        assert spawn.call_args.args[:3] == ("docker", "exec", "-i")
 
     async def test_stderr_truncated_at_500_chars(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cli = _make_cli(monkeypatch)

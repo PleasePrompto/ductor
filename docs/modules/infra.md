@@ -106,8 +106,8 @@ Centralised loading of user-defined API secrets from `~/.ductor/.env`.
 - loaded once per process and cached
 - injected at three points:
   - `_build_subprocess_env()` in `executor.py` (host CLI execution)
-  - `docker_wrap()` in `base.py` (`docker exec -e` flags)
-  - `_start_container()` in `docker.py` (`docker run -e` flags)
+  - `docker_wrap()` in `base.py` (`docker exec --env-file`)
+  - `_start_container()` in `docker.py` (`docker run --env-file`)
 - existing environment variables are never overridden
 - provider-specific `extra_env` (e.g. `GEMINI_API_KEY` from config) takes precedence
 - mtime-based cache invalidation: edits take effect on the next CLI invocation without restart
