@@ -104,10 +104,12 @@ class AuthMiddleware(BaseMiddleware):
         *,
         allowed_group_ids: set[int] | None = None,
         on_rejected: RejectedCallback | None = None,
+        operator_ids: frozenset[int] = frozenset(),
     ) -> None:
         self._allowed_users = allowed_user_ids
         self._allowed_groups = allowed_group_ids if allowed_group_ids is not None else set()
         self._on_rejected = on_rejected
+        self._operator_ids = operator_ids
 
     async def __call__(
         self,
@@ -120,7 +122,14 @@ class AuthMiddleware(BaseMiddleware):
         else:
             return await handler(event, data)
 
-        if not user:
+        if not user or (
+            self._operator_ids
+            and (
+                user.is_bot
+                or user.id not in self._operator_ids
+                or (isinstance(event, Message) and event.sender_chat is not None)
+            )
+        ):
             return None
 
         # Resolve chat: Message.chat directly, CallbackQuery via .message.chat.
