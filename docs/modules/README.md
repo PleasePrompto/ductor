@@ -33,6 +33,8 @@ Each guide below covers a specific job, its limits and where to investigate a fa
 | I want to… | Guide |
 | --- | --- |
 | Select a provider, model or timeout | [Provider CLIs](cli.md) |
+| Choose an approved role for one conversation | [Claude personas](personas.md) |
+| Connect a model with a local alias | [Oh My Pi](omp.md) |
 | Follow a message from routing to response | [Orchestrator](orchestrator.md) |
 | Isolate topics or start fresh | [Conversation state](session.md) |
 | Run a named conversation in parallel | [Background sessions](background.md) |

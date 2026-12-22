@@ -46,3 +46,5 @@ definitions. Organization-managed settings still have higher priority. The
 identity reminder goes into the appended system prompt. Text sent to Telegram
 cannot define an agent or supply system instructions. Roles do not grant new
 permissions or isolate access to files.
+
+[Bot guides](README.md) · [Provider CLIs](cli.md) · [Telegram](bot.md)

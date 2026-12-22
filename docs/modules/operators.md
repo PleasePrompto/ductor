@@ -16,6 +16,7 @@ replies from their dedicated workers.
 | --- | --- |
 | Choose a working directory for a team | [Forum project picker](#choose-a-project-in-a-forum-topic) |
 | Browse available skills | [Private skill catalog](skill_system.md) |
+| Assign a Claude role to one topic | [Claude personas](personas.md) |
 | Change the active Claude profile | [Claude accounts](#switch-claude-code-accounts) |
 | Offer restricted text replies to guests | [Guest topics](#managed-guest-topics-on-linux) |
 | Upload, download or change a project file | [File management](#private-telegram-file-management) |
