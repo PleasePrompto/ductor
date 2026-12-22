@@ -14,10 +14,8 @@ from ductor_bot.cli.opencode_aliases import shorten_opencode_model_id
 from ductor_bot.config import (
     ANTIGRAVITY_MODELS_ORDERED,
     CLAUDE_MODELS_ORDERED,
-    CLAUDE_SUPPORTED_EFFORTS,
     CODEX_SUPPORTED_EFFORTS_FALLBACK,
-    GROK_SUPPORTED_EFFORTS,
-    OMP_SUPPORTED_EFFORTS,
+    STATIC_EFFORTS,
     get_antigravity_models,
     get_gemini_models,
     get_grok_models_ordered,
@@ -116,16 +114,11 @@ def _supported_efforts(orch: Orchestrator, model_id: str) -> tuple[str, ...]:
 
     Claude accepts a fixed set (incl. ``max``). Codex uses the live model
     cache when available, else a fallback constant so ``max`` is still
-    rejected. Other providers don't use reasoning effort.
+    rejected. Other static provider levels come from the shared CLI configuration.
     """
     provider = orch.models.provider_for(model_id)
-    static = {
-        "claude": CLAUDE_SUPPORTED_EFFORTS,
-        "grok": GROK_SUPPORTED_EFFORTS,
-        "omp": OMP_SUPPORTED_EFFORTS,
-    }
-    if provider in static:
-        return static[provider]
+    if provider in STATIC_EFFORTS:
+        return STATIC_EFFORTS[provider]
     if provider == "codex":
         if model_id in orch.config.codex_local_models:
             return ()
@@ -146,13 +139,12 @@ def _validate_reasoning_effort(
 ) -> str | None:
     """Return a user-facing error when the effort is unsupported by the provider.
 
-    Providers without a reasoning-effort concept (gemini/antigravity) skip
-    validation; codex/claude/grok validate against their supported set (an empty
-    set rejects any effort).
+    Only providers with a known effort selector accept effort changes.
     """
     if not reasoning_effort:
         return None
-    if orch.models.provider_for(model_id) not in ("codex", "claude", "grok", "omp"):
+    provider = orch.models.provider_for(model_id)
+    if provider != "codex" and provider not in STATIC_EFFORTS:
         return None
 
     supported = _supported_efforts(orch, model_id)
@@ -294,7 +286,7 @@ async def effort_selector_start(
     default. The buttons use a dedicated ``ms:e:<effort>`` callback so they route
     to the per-session apply path, distinct from the ``/model`` wizard's
     ``ms:r`` step (which sets the global default for the main chat). Providers
-    without reasoning effort (gemini/antigravity) return an info message only.
+    without reasoning effort (Gemini and OpenCode) return an info message only.
     """
     # Effort range is scoped to the active session's model (main DM session has
     # its own model/effort, like a topic). Fall back to the config default model
@@ -353,14 +345,17 @@ async def handle_model_callback(  # noqa: PLR0911
     if action == "m":
         return await _handle_model_selected(orch, key, payload)
 
-    if action == "o":
+    if action in ("o", "a"):
+        models = (
+            _opencode_selector_models() if action == "o" else _antigravity_models_for_selector()
+        )
         try:
-            model_id = _opencode_selector_models()[int(payload)]
+            model_id = models[int(payload)]
         except (ValueError, IndexError):
-            logger.warning("Invalid OpenCode model selector callback: %s", data)
+            logger.warning("Invalid model selection")
             return SelectorResponse(text=t("model.unknown_action"))
-        if extra != _opencode_model_fingerprint(model_id):
-            logger.warning("Stale OpenCode model selector callback: %s", data)
+        if not payload.isdecimal() or extra != _model_fingerprint(model_id):
+            logger.warning("Stale model selection")
             return SelectorResponse(text=t("model.unknown_action"))
         return await _handle_model_selected(orch, key, model_id)
 
@@ -651,7 +646,10 @@ async def _build_model_step(
         return SelectorResponse(text=f"{header}\n\n{t('model.select_gemini')}", buttons=keyboard)
 
     if provider == "antigravity":
-        antigravity_rows = _chunk_buttons(_antigravity_models_for_selector(), columns=1)
+        antigravity_rows = [
+            [Button(text=name, callback_data=f"ms:a:{index}:{_model_fingerprint(name)}")]
+            for index, name in enumerate(_antigravity_models_for_selector())
+        ]
         antigravity_rows.append([Button(text=t("model.btn_back"), callback_data="ms:b:root")])
         keyboard = ButtonGrid(rows=antigravity_rows)
         return SelectorResponse(
@@ -698,7 +696,7 @@ def _build_opencode_step(header: str) -> SelectorResponse:
     opencode_buttons = [
         Button(
             text=_label(model_id),
-            callback_data=f"ms:o:{index}:{_opencode_model_fingerprint(model_id)}",
+            callback_data=f"ms:o:{index}:{_model_fingerprint(model_id)}",
         )
         for index, model_id in enumerate(ordered)
     ]
@@ -711,7 +709,7 @@ def _build_opencode_step(header: str) -> SelectorResponse:
 _OPENCODE_SELECTOR_CAP = 20
 
 
-def _opencode_model_fingerprint(model_id: str) -> str:
+def _model_fingerprint(model_id: str) -> str:
     """Return a compact token that prevents stale index callbacks selecting another model."""
     return hashlib.sha256(model_id.encode()).hexdigest()[:8]
 

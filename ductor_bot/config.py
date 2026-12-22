@@ -828,6 +828,13 @@ GROK_SUPPORTED_EFFORTS: tuple[str, ...] = (
     "max",
 )
 
+STATIC_EFFORTS = {
+    "claude": CLAUDE_SUPPORTED_EFFORTS,
+    "antigravity": ("none", "low", "medium", "high", "xhigh", "max"),
+    "grok": GROK_SUPPORTED_EFFORTS,
+    "omp": OMP_SUPPORTED_EFFORTS,
+}
+
 _runtime_gemini: list[frozenset[str]] = [frozenset()]
 _runtime_antigravity: list[frozenset[str]] = [frozenset()]
 _runtime_grok: list[frozenset[str]] = [frozenset()]

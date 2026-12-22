@@ -235,6 +235,7 @@ def test_command_owns_session_and_input() -> None:
     assert "--dangerously-skip-permissions" in cmd
     assert "--model" not in cmd
     assert "agy.log" in cmd
+    assert cmd[cmd.index("--effort") + 1] == "medium"
     assert cmd.count("stream-json") == 2
     for extra in ("--continue", "--conversation=" + _OTHER, "-c", "-r", "--input-format=text"):
         with pytest.raises(ValueError, match="Remove AGY"):

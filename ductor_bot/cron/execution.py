@@ -280,9 +280,7 @@ def _build_agy_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneShotComm
     cli = which("agy")
     if not cli:
         return None
-    cmd = agy_command(
-        cli, exec_config.model, exec_config.cli_parameters, exec_config.permission_mode
-    )
+    cmd = agy_command(cli, exec_config)
     return OneShotCommand(cmd=cmd, stdin_input=agy_input(prompt).encode())
 
 

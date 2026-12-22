@@ -1601,3 +1601,25 @@ async def test_omp_menu_lists_only_configured_aliases_and_rejects_stale_clicks(
     assert (orch.config.provider, orch.config.model) == ("omp", "omp-lab")
     await handle_model_callback(orch, key, "ms:r:medium:omp-forged")
     assert orch.config.model == "omp-lab"
+
+
+async def test_agy_long_display_name_and_effort(orch: Orchestrator) -> None:
+    from ductor_bot.orchestrator.selectors.model_selector import effort_selector_start
+
+    key = SessionKey(chat_id=1)
+    name = "Model: " + "Long Name " * 8
+    with patch(
+        "ductor_bot.orchestrator.selectors.model_selector.get_antigravity_models",
+        return_value={name},
+    ):
+        resp = await handle_model_callback(orch, key, "ms:p:antigravity")
+        assert resp.buttons
+        callback = resp.buttons.rows[1][0].callback_data
+        assert len(callback.encode()) <= 64
+    stale = await handle_model_callback(orch, key, callback)
+    assert stale.buttons is None
+    assert orch.config.model != name
+    await handle_model_callback(orch, key, "ms:m:antigravity-default")
+    choices = await effort_selector_start(orch, key)
+    assert choices.buttons
+    assert "ms:e:high" in {btn.callback_data for row in choices.buttons.rows for btn in row}

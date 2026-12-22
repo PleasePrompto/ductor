@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -13,10 +13,11 @@ from ductor_bot.cli.base import BaseCLI, CLIConfig, docker_wrap
 from ductor_bot.cli.executor import SubprocessResult, SubprocessSpec, run_streaming_subprocess
 from ductor_bot.cli.stream_events import ResultEvent, StreamEvent
 from ductor_bot.cli.types import CLIResponse
-from ductor_bot.config import ANTIGRAVITY_MODELS
+from ductor_bot.config import ANTIGRAVITY_MODELS, STATIC_EFFORTS
 from ductor_bot.workspace.skill_sync import _create_dir_link
 
 if TYPE_CHECKING:
+    from ductor_bot.cli.param_resolver import TaskExecutionConfig
     from ductor_bot.cli.timeout_controller import TimeoutController
 
 logger = logging.getLogger(__name__)
@@ -41,13 +42,14 @@ _RESERVED = frozenset(
 
 def agy_command(
     executable: str,
-    model: str,
-    parameters: Sequence[str],
-    permission_mode: str,
+    config: CLIConfig | TaskExecutionConfig,
     *,
     resume: str | None = None,
 ) -> list[str]:
     """The bot owns the session and message framing for every invocation."""
+    parameters = config.cli_parameters
+    effort = config.reasoning_effort
+    model = config.model
     if any(
         arg.startswith("-") and arg.partition("=")[0].lstrip("-") in _RESERVED for arg in parameters
     ):
@@ -55,11 +57,15 @@ def agy_command(
     cmd = [executable, "--input-format", "stream-json", "--output-format", "stream-json"]
     if model and model not in ANTIGRAVITY_MODELS:
         cmd.extend(["--model", model])
+    if effort in STATIC_EFFORTS["antigravity"] and not any(
+        flag.partition("=")[0] == "--effort" for flag in parameters
+    ):
+        cmd.extend(["--effort", effort])
     if resume:
         if str(UUID(resume)) != resume:
             raise ValueError("Invalid AGY conversation ID")
         cmd.extend(["--conversation", resume])
-    if permission_mode == "bypassPermissions":
+    if config.permission_mode == "bypassPermissions":
         cmd.append("--dangerously-skip-permissions")
     return [*cmd, *parameters]
 
@@ -80,9 +86,7 @@ class AntigravityCLI(BaseCLI):
 
     def _build_command(self, resume_session: str | None = None) -> list[str]:
         cfg = self._config
-        cmd = agy_command(
-            "agy", cfg.model or "", cfg.cli_parameters, cfg.permission_mode, resume=resume_session
-        )
+        cmd = agy_command("agy", cfg, resume=resume_session)
         if not cfg.docker_container:
             cmd += ["--add-dir", str(self._agy_workspace)]
         return cmd

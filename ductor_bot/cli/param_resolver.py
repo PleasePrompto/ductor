@@ -14,10 +14,8 @@ if TYPE_CHECKING:
 from ductor_bot.config import (
     _GEMINI_ALIASES,
     CLAUDE_MODELS,
-    CLAUDE_SUPPORTED_EFFORTS,
     GROK_MODELS,
-    GROK_SUPPORTED_EFFORTS,
-    OMP_SUPPORTED_EFFORTS,
+    STATIC_EFFORTS,
     get_gemini_models,
 )
 
@@ -115,16 +113,11 @@ def _resolve_reasoning_effort(
         return ""
 
     explicit = overrides.reasoning_effort is not None
-    if provider == "claude":
-        return _static_effort(
-            requested_effort, CLAUDE_SUPPORTED_EFFORTS, "Claude", model, explicit=explicit
-        )
-    if provider in ("grok", "omp"):
-        supported = OMP_SUPPORTED_EFFORTS if provider == "omp" else GROK_SUPPORTED_EFFORTS
+    if provider in STATIC_EFFORTS:
         return _static_effort(
             requested_effort,
-            supported,
-            "Oh My Pi" if provider == "omp" else "Grok",
+            STATIC_EFFORTS[provider],
+            "Oh My Pi" if provider == "omp" else provider.capitalize(),
             model,
             explicit=explicit,
         )
