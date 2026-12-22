@@ -17,6 +17,7 @@ _PROVIDERS = {
     "gemini": "Gemini",
     "antigravity": "Antigravity",
     "grok": "Grok Build",
+    "opencode": "OpenCode",
 }
 
 

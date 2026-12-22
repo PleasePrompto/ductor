@@ -32,6 +32,11 @@ def create_cli(config: CLIConfig) -> BaseCLI:
 
         return GrokCLI(config)
 
+    if config.provider == "opencode":
+        from ductor_bot.cli.opencode_provider import OpencodeCLI
+
+        return OpencodeCLI(config)
+
     if config.provider != "claude":
         msg = "Unsupported provider. Configure provider and model separately."
         raise ValueError(msg)

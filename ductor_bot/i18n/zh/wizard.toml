@@ -11,6 +11,7 @@ claude = "  Claude Code CLI   {status}"
 codex = "  OpenAI Codex CLI  {status}"
 gemini = "  Google Gemini CLI {status}"
 antigravity = "  Antigravity CLI   {status}"
+opencode = "  OpenCode CLI      {status}"
 grok = "  xAI Grok CLI      {status}"
 no_auth = """\
 \n[bold red]至少要有一个 CLI 已安装并完成认证。[/bold red]\n
@@ -21,6 +22,7 @@ claude_check_failed = "[yellow]Claude 认证检查出错：{error}。已跳过�
 codex_check_failed = "[yellow]Codex 认证检查出错：{error}。已跳过。[/yellow]"
 gemini_check_failed = "[yellow]Gemini 认证检查出错：{error}。已跳过。[/yellow]"
 antigravity_check_failed = "[yellow]Antigravity 认证检查出错：{error}。已跳过。[/yellow]"
+opencode_check_failed = "[yellow]OpenCode 认证检查出错：{error}。已跳过。[/yellow]"
 grok_check_failed = "[yellow]Grok 认证检查出错：{error}。已跳过。[/yellow]"
 
 [disclaimer]
