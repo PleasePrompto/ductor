@@ -1024,6 +1024,8 @@ class TelegramBot:
                 lines.append(t("session_help.gemini_multi"))
             if "grok" in providers:
                 lines.append(t("session_help.grok_multi"))
+            if "omp" in providers:
+                lines.append(t("session_help.omp_multi"))
             if "opencode" in providers:
                 lines.append(t("session_help.opencode_multi"))
             lines.append(t("session_help.explicit"))
@@ -1048,8 +1050,8 @@ class TelegramBot:
             return [t("session_help.codex_single")]
         if provider == "grok":
             return [t("session_help.grok_single"), t("session_help.grok_model")]
-        if provider == "opencode":
-            return [t("session_help.opencode_single")]
+        if provider in ("omp", "opencode"):
+            return [t(f"session_help.{provider}_single")]
         return [t("session_help.gemini_single"), t("session_help.gemini_model")]
 
     async def _on_session(self, message: Message) -> None:
@@ -1089,7 +1091,7 @@ class TelegramBot:
                 provider_override, model_override = resolved[0], resolved[1] or None
                 prompt = rest
                 # If key was a provider name, check for optional model after it
-                if key in ("claude", "codex", "gemini", "antigravity", "grok", "opencode"):
+                if key in ("claude", "codex", "gemini", "antigravity", "grok", "opencode", "omp"):
                     model_match = re.match(r"([a-zA-Z][a-zA-Z0-9_.:/-]*)\s+", prompt)
                     if model_match:
                         candidate = model_match.group(1).lower()
@@ -1139,6 +1141,7 @@ class TelegramBot:
                     "antigravity": "Antigravity",
                     "grok": "Grok Build",
                     "opencode": "OpenCode",
+                    "omp": "Oh My Pi",
                 }.get(provider, provider)
 
                 model_info = f" ({model})" if model else ""

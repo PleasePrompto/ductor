@@ -22,6 +22,8 @@ from ductor_bot.infra.platform import CREATION_FLAGS as _CREATION_FLAGS
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from ductor_bot.config import AgentConfig
+
 logger = logging.getLogger(__name__)
 
 _GEMINI_AUTH_ENV_KEYS = frozenset(
@@ -606,7 +608,22 @@ def _opencode_cli_logged_in(binary: str) -> bool:
     return proc.returncode == 0 and bool(proc.stdout.strip())
 
 
+def provider_available(config: AgentConfig, name: str, result: AuthResult) -> bool:
+    """The host explicitly configures local Codex and OMP models."""
+    if name == "omp":
+        return bool(config.omp_models) and result.status != AuthStatus.NOT_FOUND
+    return result.is_authenticated or bool(
+        name == "codex" and result.status == AuthStatus.INSTALLED and config.codex_local_models
+    )
+
+
+def check_omp_auth() -> AuthResult:
+    """Detect installation only. A shared database or another provider's key cannot establish login."""
+    return AuthResult("omp", AuthStatus.INSTALLED if shutil.which("omp") else AuthStatus.NOT_FOUND)
+
+
 _CHECKERS: dict[str, Callable[[], AuthResult]] = {
+    "omp": check_omp_auth,
     "claude": check_claude_auth,
     "codex": check_codex_auth,
     "gemini": check_gemini_auth,

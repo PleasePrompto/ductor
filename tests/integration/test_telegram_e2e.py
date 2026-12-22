@@ -791,3 +791,39 @@ async def test_files_git_preview_requires_current_grant_and_one_use_confirmation
         await api.dispatch(_click(number + 4, card, confirm))
     execute.assert_awaited_once_with(plan)
     provider.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "api",
+    [{"provider": "omp", "model": "omp-lab", "omp_models": {"omp-lab": "lab/model"}}],
+    indirect=True,
+)
+async def test_omp_routing_isolated_by_topic_and_verified_at_cli_exit(api, provider, monkeypatch):
+    monkeypatch.setattr("ductor_bot.cli.omp_provider.which", lambda _: "fake-omp")
+    auth = {"omp": AuthResult("omp", AuthStatus.INSTALLED)}
+    orch = api.bot._orch
+    orch._providers.apply_auth_results(
+        auth, auth_status_enum=AuthStatus, cli_service=orch.cli_service
+    )
+    sessions = []
+
+    def spawn(binary, *args, **_kwargs):
+        assert binary == "fake-omp"
+        flag = "--resume" if "--resume" in args else "--session-id"
+        session = args[args.index(flag) + 1]
+        sessions.append(session)
+        header = {"type": "session", "id": session}
+        answer = {
+            "role": "assistant",
+            "stopReason": "stop",
+            "content": [{"type": "text", "text": "verified answer"}],
+        }
+        final = {"type": "agent_end", "isTerminal": True, "messages": [answer]}
+        return fake_process(stdout=("\n".join(map(json.dumps, (header, final)))).encode())
+
+    provider.side_effect = spawn
+    for i, thread in enumerate((11, 11, 12), 1):
+        await api.dispatch(_message(i, "ask OMP", chat=_GROUP, topic=thread))
+        assert "verified answer" in api.messages[-1]["text"]
+        assert api.messages[-1]["message_thread_id"] == thread
+    assert sessions[0] == sessions[1] != sessions[2]

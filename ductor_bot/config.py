@@ -450,6 +450,17 @@ class ManagedTopicConfig(BaseModel, extra="forbid"):
     allowed_user_ids: list[StrictInt] = Field(min_length=1)
 
 
+OMP_SUPPORTED_EFFORTS = ("off", "low", "medium", "high", "auto")
+
+
+def valid_omp_selector(value: str) -> bool:
+    """Require one explicit provider/model pair, never flags or fuzzy aliases."""
+    return bool(
+        re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}/[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}", value)
+        and ".." not in value
+    )
+
+
 class AgentConfig(BaseModel, hide_input_in_errors=True):
     """Top-level configuration loaded from config.json."""
 
@@ -457,6 +468,8 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
     provider: str = "claude"
     model: str = "opus"
     codex_local_models: dict[str, str] = Field(default_factory=dict, max_length=20)
+    omp_models: dict[str, str] = Field(default_factory=dict, max_length=20)
+    omp_allow_tools: bool = False
     ductor_home: str = "~/.ductor"
     idle_timeout_minutes: int = 1440
     session_age_warning_hours: int = 12
@@ -518,6 +531,17 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
     allowed_channel_ids: list[int] = Field(default_factory=list)
     matrix: MatrixConfig = Field(default_factory=MatrixConfig)
     slack: SlackConfig = Field(default_factory=SlackConfig)
+
+    @model_validator(mode="after")
+    def _validate_omp_models(self) -> AgentConfig:
+        for alias, selector in self.omp_models.items():
+            if not re.fullmatch(r"omp-[a-z0-9][a-z0-9._-]{0,31}", alias) or not valid_omp_selector(
+                selector
+            ):
+                raise ValueError("Use omp- aliases mapped to exact provider/model IDs")
+        if self.provider == "omp" and self.model not in self.omp_models:
+            raise ValueError("Set model to a configured omp- alias")
+        return self
 
     @field_validator("codex_local_models")
     @classmethod
@@ -862,7 +886,7 @@ class ModelRegistry:
         # which no other provider's model IDs contain.
         if "/" in model_id:
             return "opencode"
-        return "codex"
+        return "omp" if model_id.startswith("omp-") else "codex"
 
 
 def get_gemini_models() -> frozenset[str]:

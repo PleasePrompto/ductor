@@ -17,6 +17,7 @@ from ductor_bot.cli.codex_events import parse_codex_jsonl
 from ductor_bot.cli.gemini_events import parse_gemini_json
 from ductor_bot.cli.gemini_utils import find_gemini_cli
 from ductor_bot.cli.grok_events import parse_grok_json
+from ductor_bot.cli.omp_provider import omp_command, parse_omp_result
 from ductor_bot.cli.opencode_events import parse_opencode_json
 from ductor_bot.cli.param_resolver import TaskExecutionConfig
 from ductor_bot.infra.platform import CREATION_FLAGS as _CREATION_FLAGS
@@ -34,6 +35,7 @@ class OneShotCommand:
     env_overrides: dict[str, str] = field(default_factory=dict)
     cleanup_paths: list[Path] = field(default_factory=list)
     claude_account_dir: str | None = None
+    omp_session_id: str | None = None
 
 
 def build_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneShotCommand | None:
@@ -126,6 +128,9 @@ def parse_opencode_result(stdout: bytes) -> str:
 
 def parse_result(provider: str, stdout: bytes) -> str:
     """Extract result text from provider-specific CLI output."""
+    if provider == "omp":
+        # OMP output needs the session ID bound to its launch, verified in execute_one_shot.
+        return ""
     parser = _RESULT_PARSERS.get(provider, parse_claude_result)
     return parser(stdout)
 
@@ -261,6 +266,14 @@ def _build_opencode_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneSho
     return OneShotCommand(cmd=cmd, stdin_input=prompt.encode())
 
 
+def _build_omp_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneShotCommand | None:
+    cli = which("omp")
+    if not cli or exec_config.cli_parameters:
+        return None
+    cmd, session_id = omp_command(cli, exec_config.model, exec_config.reasoning_effort, tools=False)
+    return OneShotCommand(cmd=cmd, stdin_input=prompt.encode(), omp_session_id=session_id)
+
+
 _CmdBuilder = Callable[[TaskExecutionConfig, str], OneShotCommand | None]
 _ResultParser = Callable[[bytes], str]
 
@@ -270,6 +283,7 @@ _CMD_BUILDERS: dict[str, _CmdBuilder] = {
     "codex": _build_codex_cmd,
     "grok": _build_grok_cmd,
     "opencode": _build_opencode_cmd,
+    "omp": _build_omp_cmd,
 }
 
 _RESULT_PARSERS: dict[str, _ResultParser] = {
@@ -337,6 +351,18 @@ async def execute_one_shot(
             await proc.wait()
             raise
 
+        if provider == "omp":
+            parsed = parse_omp_result(stdout, proc.returncode, one_shot.omp_session_id or "")
+            stdout = stderr = b""
+            if not timed_out:
+                return OneShotExecutionResult(
+                    status="error:omp" if parsed.is_error else "success",
+                    result_text=parsed.result,
+                    stdout=stdout,
+                    stderr=stderr,
+                    returncode=proc.returncode,
+                    timed_out=False,
+                )
         if timed_out:
             return OneShotExecutionResult(
                 status="error:timeout",

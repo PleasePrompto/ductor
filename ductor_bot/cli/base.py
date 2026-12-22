@@ -131,6 +131,7 @@ class CLIConfig:
     # Fixed agent workspace, distinct from a project-specific process cwd.
     workspace: str | Path | None = None
     claude_account_dir: str | None = None
+    omp_allow_tools: bool = False
 
     @property
     def ductor_home(self) -> Path:
