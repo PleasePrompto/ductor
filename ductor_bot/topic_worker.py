@@ -23,18 +23,24 @@ _TIMEOUT = 90
 _FRAME_LIMIT = 65536
 
 
-def distinct_uid(system_user: str) -> int:
+def distinct_uid(system_user: str, *, worker: bool = True) -> int:
     """Reject missing users, root, shared identities and unsupported platforms."""
     if sys.platform != "linux" or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", system_user):
         raise ValueError("Managed topics require a Linux service account")
     import pwd
 
     try:
-        uid = pwd.getpwnam(system_user).pw_uid
+        account = pwd.getpwnam(system_user)
+        uid = account.pw_uid
     except KeyError as exc:
         raise ValueError("Managed topic service account does not exist") from exc
-    if not os.geteuid() or uid in (0, os.geteuid()):
+    if not os.geteuid() or os.getuid() != os.geteuid() or uid in (0, os.geteuid()):
         raise ValueError("The topic worker and bot must use distinct non-root accounts")
+    if worker and (
+        account.pw_gid in (0, os.getegid())
+        or Path(account.pw_shell).name not in {"nologin", "false"}
+    ):
+        raise ValueError("Use a non-login topic account with a separate primary group")
     return uid
 
 
@@ -123,7 +129,21 @@ async def _reply(executable: Path, home: Path, prompt: str) -> str:
             await proc.communicate()
 
 
-def _verify_service(home: Path, executable: Path, runtime: Path) -> None:
+def _trusted_executable(executable: Path) -> Path:
+    """Resolve the launch target once and reject worker-writable installation trees."""
+    if not executable.is_absolute():
+        raise PermissionError("Use an absolute CLI executable path")
+    resolved = executable.resolve(strict=True)
+    for path in (resolved, *resolved.parents):
+        info = path.lstat()
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise PermissionError("Use a root-controlled CLI installation")
+    if not resolved.is_file() or not os.access(resolved, os.X_OK):
+        raise PermissionError("Use an executable CLI file")
+    return resolved
+
+
+def _verify_service(home: Path, runtime: Path) -> None:
     """Require service hardening, private state and a trusted executable."""
     status = Path("/proc/self/status").read_text().splitlines()
     if "NoNewPrivs:\t1" not in status or "CapEff:\t0000000000000000" not in status:
@@ -133,31 +153,28 @@ def _verify_service(home: Path, executable: Path, runtime: Path) -> None:
         if (
             not stat.S_ISDIR(info.st_mode)
             or info.st_uid != os.geteuid()
+            or info.st_gid != os.getegid()
             or stat.S_IMODE(info.st_mode) != mode
             or folder.resolve() != folder
         ):
             raise PermissionError("Invalid worker home or runtime directory")
-    info = executable.stat()
-    if (
-        not executable.is_absolute()
-        or info.st_uid
-        or info.st_mode & 0o022
-        or not stat.S_ISREG(info.st_mode)
-    ):
-        raise PermissionError("Use a root-owned CLI executable")
 
 
 async def _serve(bot_user: str, executable: Path) -> None:
-    bot_uid = distinct_uid(bot_user)
+    bot_uid = distinct_uid(bot_user, worker=False)
     import pwd
 
     if set(os.getgroups()) - {os.getegid()}:
         raise PermissionError("The topic worker must not have supplemental group access")
-    if os.access(pwd.getpwuid(bot_uid).pw_dir, os.X_OK):
+    bot = pwd.getpwuid(bot_uid)
+    if os.getegid() in (0, bot.pw_gid):
+        raise PermissionError("Use a separate non-root worker group")
+    if os.access(bot.pw_dir, os.X_OK):
         raise PermissionError("Block access to the bot home in the worker service")
     user = pwd.getpwuid(os.geteuid())
     home, path = Path(user.pw_dir), _socket_path(user.pw_name)
-    _verify_service(home, executable, path.parent)
+    _verify_service(home, path.parent)
+    executable = _trusted_executable(executable)
     lock = asyncio.Lock()
 
     async def serve_request(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

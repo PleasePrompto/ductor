@@ -203,3 +203,30 @@ async def test_operator_mode_blocks_stale_notifications_before_network(bot: Tele
         send.assert_not_awaited()
         await bot.bot_instance.send_message(1, "private notification")
         send.assert_awaited_once()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux service accounts")
+@pytest.mark.parametrize(
+    ("shell", "shared_group"), [("/bin/sh", False), ("/usr/sbin/nologin", True)]
+)
+def test_worker_must_have_private_group_and_no_login(shell: str, shared_group: bool) -> None:
+    account = MagicMock(pw_uid=2402, pw_gid=2401 if shared_group else 2402, pw_shell=shell)
+    with (
+        patch("pwd.getpwnam", return_value=account),
+        patch("os.getuid", return_value=2401),
+        patch("os.geteuid", return_value=2401),
+        patch("os.getegid", return_value=2401),
+        pytest.raises(ValueError, match="non-login"),
+    ):
+        topic_worker.distinct_uid("dt-blue")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux service accounts")
+def test_worker_rejects_writable_or_relative_launch_path(tmp_path: Path) -> None:
+    executable = tmp_path / "claude"
+    executable.write_text("test file")
+    executable.chmod(0o770)
+    with pytest.raises(PermissionError, match="root-controlled"):
+        topic_worker._trusted_executable(executable)
+    with pytest.raises(PermissionError, match="absolute"):
+        topic_worker._trusted_executable(Path("claude"))
