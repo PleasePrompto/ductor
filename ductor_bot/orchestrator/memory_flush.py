@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 
 from ductor_bot.cli.types import AgentRequest
 from ductor_bot.errors import CLIError
+from ductor_bot.multiagent.shared_knowledge import agent_memory_line_count
 from ductor_bot.workspace.loader import read_mainmemory
 
 if TYPE_CHECKING:
@@ -93,7 +94,7 @@ class MemoryFlusher:
         if not self._compaction.enabled:
             return False
         content = read_mainmemory(self._paths)
-        line_count = len(content.splitlines())
+        line_count = agent_memory_line_count(content)
         return line_count >= self._compaction.trigger_lines
 
     async def maybe_flush(self, key: SessionKey, session: SessionData) -> None:

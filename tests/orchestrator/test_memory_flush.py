@@ -6,7 +6,7 @@ import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock
 
-import pytest  # noqa: TC002  -- runtime fixture type (caplog)
+import pytest
 
 from ductor_bot.bus.lock_pool import LockPool
 from ductor_bot.cli.types import AgentResponse
@@ -305,3 +305,36 @@ async def test_compact_excludes_appended_system_prompt(tmp_path: Path) -> None:
     assert cli.execute.await_count == 1
     request = cli.execute.await_args[0][0]
     assert request.append_system_prompt is None
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("--- SHARED KNOWLEDGE START ---", "--- SHARED KNOWLEDGE END ---"),
+        ("<!-- SHARED:START -->", "<!-- SHARED:END -->"),
+    ],
+)
+async def test_compaction_counts_only_agent_memory(tmp_path: Path, start: str, end: str) -> None:
+    flusher, cli = _make_flusher(
+        tmp_path, compact_cfg=MemoryCompactionConfig(trigger_lines=3, target_lines=1)
+    )
+    memory = flusher._paths.mainmemory_path
+    shared = start + "\n" + "shared\n" * 121 + end
+    memory.write_text(f"before\n{shared}\nafter", encoding="utf-8")
+    assert not flusher.should_compact()
+    memory.write_text(f"before\n{shared}\nafter\nextra", encoding="utf-8")
+    key = SessionKey(chat_id=101)
+    flusher.mark_boundary(key)
+    await flusher.maybe_flush(key, _session_with_id("sess-abc"))
+    assert cli.execute.await_count == 2
+    assert "SHARED KNOWLEDGE" in cli.execute.await_args.args[0].prompt
+
+
+def test_incomplete_shared_block_does_not_hide_entries(tmp_path: Path) -> None:
+    flusher, _ = _make_flusher(
+        tmp_path, compact_cfg=MemoryCompactionConfig(trigger_lines=3, target_lines=1)
+    )
+    flusher._paths.mainmemory_path.write_text(
+        "--- SHARED KNOWLEDGE START ---\none\ntwo\nthree", encoding="utf-8"
+    )
+    assert flusher.should_compact()
