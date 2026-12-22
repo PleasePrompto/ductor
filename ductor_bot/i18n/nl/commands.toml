@@ -20,6 +20,7 @@ diagnose = "Systeemdiagnose"
 upgrade = "Controleer op updates"
 restart = "Bot herstarten"
 
+cli = "Provider-CLI-versies"
 [multiagent]
 agents = "Alle agents tonen"
 agent_start = "Sub-agent starten"

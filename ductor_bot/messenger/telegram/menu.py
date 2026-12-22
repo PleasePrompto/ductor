@@ -105,7 +105,7 @@ def help_text(access: MenuAccess = "public", *, config: AgentConfig | None = Non
         ("automation", ("session", "sessions", "tasks", "cron")),
         ("multiagent", ("agent_commands", "stop_all")),
         ("browse", ("files", *private, "where", "leave", "info", "start", "help")),
-        ("maintenance", (*accounts, "diagnose", "upgrade", "restart")),
+        ("maintenance", (*accounts, "diagnose", "cli", "upgrade", "restart")),
     )
     aliases = {"files": "/files · /showfiles", "repo": "/repo · /folder"}
     blocks = [t("help.header")]

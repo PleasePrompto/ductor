@@ -20,6 +20,7 @@ diagnose = "Диагностика"
 upgrade = "Проверка обновлений"
 restart = "Перезапуск бота"
 
+cli = "Версии CLI"
 [multiagent]
 agents = "Список агентов"
 agent_start = "Запустить суб-агента"

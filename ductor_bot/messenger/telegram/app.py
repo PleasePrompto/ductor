@@ -1275,6 +1275,12 @@ class TelegramBot:
             await self._handle_model_selector(key, message_id, data)
             return True
 
+        from ductor_bot.orchestrator.selectors.cli_selector import is_cli_selector_callback
+
+        if is_cli_selector_callback(data):
+            await self._handle_cli_selector(key, message_id, data)
+            return True
+
         from ductor_bot.orchestrator.selectors.cron_selector import is_cron_selector_callback
 
         if is_cron_selector_callback(data):
@@ -1319,6 +1325,13 @@ class TelegramBot:
 
         async with self._sequential.get_lock(key.lock_key):
             resp = await handle_model_callback(self._orch, key, data)
+        await edit_selector_response(self._bot, key.chat_id, message_id, resp)
+
+    async def _handle_cli_selector(self, key: SessionKey, message_id: int, data: str) -> None:
+        """Handle provider CLI version/upgrade callbacks in-place."""
+        from ductor_bot.orchestrator.selectors.cli_selector import handle_cli_callback
+
+        resp = await handle_cli_callback(self._orch, key, data)
         await edit_selector_response(self._bot, key.chat_id, message_id, resp)
 
     async def _handle_cron_selector(self, chat_id: int, message_id: int, data: str) -> None:

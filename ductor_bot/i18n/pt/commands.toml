@@ -20,6 +20,7 @@ diagnose = "Diagnóstico do sistema"
 upgrade = "Verificar atualizações"
 restart = "Reiniciar bot"
 
+cli = "Versões dos CLIs"
 [multiagent]
 agents = "Listar todos os agentes"
 agent_start = "Iniciar sub-agente"
