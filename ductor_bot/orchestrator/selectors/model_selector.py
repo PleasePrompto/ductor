@@ -224,7 +224,7 @@ async def model_selector_start(
     Returns a ``SelectorResponse``. Buttons are ``None`` when no providers
     are authenticated.
     """
-    auth = await asyncio.to_thread(check_all_auth)
+    auth = await asyncio.to_thread(check_all_auth, orch.config.claude_account_dir)
     authed = [name for name, res in auth.items() if res.status == AuthStatus.AUTHENTICATED]
 
     header = await _status_line(orch, key)

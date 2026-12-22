@@ -91,6 +91,8 @@ def merge_sub_agent_config(
     base["ductor_home"] = str(agent_home)
     base["cli_cwd"] = sub.cli_cwd
     base["file_management_enabled"] = False
+    base["claude_accounts"] = {}
+    base["claude_account"] = ""
     if main.telegram_operator_ids:
         sub_users = sub.allowed_user_ids or []
         if (

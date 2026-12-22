@@ -13,6 +13,7 @@ from enum import StrEnum, unique
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ductor_bot.claude_accounts import claude_account_env
 from ductor_bot.cli.antigravity_runtime import antigravity_process_env
 from ductor_bot.cli.gemini_utils import find_gemini_cli
 from ductor_bot.config import NULLISH_TEXT_VALUES
@@ -82,8 +83,14 @@ def format_age(dt: datetime) -> str:
     return f"{days}d ago"
 
 
-def check_claude_auth() -> AuthResult:
+def check_claude_auth(account_dir: str | None = None) -> AuthResult:
     """Check Claude Code CLI auth via credentials file, env var, or CLI fallback."""
+    if account_dir is not None:
+        status = (
+            AuthStatus.AUTHENTICATED if _claude_cli_logged_in(account_dir) else AuthStatus.INSTALLED
+        )
+        return AuthResult("claude", status)
+
     claude_dir = Path.home() / ".claude"
     credentials = claude_dir / ".credentials.json"
 
@@ -116,7 +123,7 @@ def check_claude_auth() -> AuthResult:
     return result
 
 
-def _claude_cli_logged_in() -> bool:
+def _claude_cli_logged_in(account_dir: str | None = None) -> bool:
     """Run ``claude auth status`` and return True when the CLI reports logged-in."""
     # Resolve the executable so the npm shim (claude.cmd on Windows) is found; a
     # bare "claude" raises FileNotFoundError there, so OAuth auth is missed (#149).
@@ -124,6 +131,7 @@ def _claude_cli_logged_in() -> bool:
     try:
         proc = subprocess.run(
             [claude_cli, "auth", "status"],
+            env=claude_account_env(os.environ, account_dir) if account_dir is not None else None,
             capture_output=True,
             text=True,
             timeout=10,
@@ -131,7 +139,14 @@ def _claude_cli_logged_in() -> bool:
             creationflags=_CREATION_FLAGS,
         )
         data = json.loads(proc.stdout)
-        return data.get("loggedIn") is True
+        return (
+            isinstance(data, dict)
+            and data.get("loggedIn") is True
+            and (
+                account_dir is None
+                or (proc.returncode == 0 and data.get("authMethod") == "claude.ai")
+            )
+        )
     except (
         OSError,
         subprocess.TimeoutExpired,
@@ -526,6 +541,11 @@ _CHECKERS: dict[str, Callable[[], AuthResult]] = {
 }
 
 
-def check_all_auth() -> dict[str, AuthResult]:
+def check_all_auth(claude_account_dir: str | None = None) -> dict[str, AuthResult]:
     """Check auth for all known providers."""
-    return {name: fn() for name, fn in _CHECKERS.items()}
+    return {
+        name: check_claude_auth(claude_account_dir)
+        if name == "claude" and claude_account_dir
+        else fn()
+        for name, fn in _CHECKERS.items()
+    }

@@ -26,6 +26,7 @@ from ductor_bot.infra.updater import UpdateObserver
 from ductor_bot.infra.version import VersionInfo, get_current_version
 from ductor_bot.log_context import set_log_context
 from ductor_bot.messenger.notifications import NotificationService
+from ductor_bot.messenger.telegram.accounts import AccountMiddleware
 from ductor_bot.messenger.telegram.callbacks import (
     edit_selector_response,
     mark_button_choice,
@@ -211,9 +212,16 @@ class TelegramBot:
             on_rejected=on_rejected,
             operator_ids=frozenset(config.telegram_operator_ids),
         )
+
+        async def switch_account(alias: str) -> bool:
+            return await self._orch.switch_claude_account(alias)
+
+        accounts = AccountMiddleware(config, agent_name, switch_account)
         self._router.message.outer_middleware(auth)
+        self._router.message.outer_middleware(accounts)
         self._router.message.outer_middleware(self._sequential)
         self._router.callback_query.outer_middleware(auth)
+        self._router.callback_query.outer_middleware(accounts)
 
         self._register_handlers()
         self._register_member_handlers()
@@ -651,7 +659,7 @@ class TelegramBot:
         thread_id = get_thread_id(message)
         user_name = message.from_user.first_name if message.from_user else ""
 
-        auth_results = await asyncio.to_thread(check_all_auth)
+        auth_results = await asyncio.to_thread(check_all_auth, self._config.claude_account_dir)
         text = build_welcome_text(user_name, auth_results, self._config)
         keyboard = menu_keyboard()
 

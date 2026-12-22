@@ -3,6 +3,12 @@
 
 # -- Gestion des sessions ------------------------------------------------------
 
+[account]
+current = "Compte Claude actuel : {alias}. Choisissez le compte pour les prochaines requêtes du bot principal."
+selected = "Les nouvelles requêtes Claude utiliseront {alias}."
+expired = "Sélection expirée. Rouvrez /account."
+failed = "Changement impossible. Vérifiez le profil et la connexion sur le serveur."
+
 [session]
 model_unavailable = "Codex ne peut pas utiliser {model} avec ce compte. Choisissez un autre modèle avec /model. La session est conservée."
 error_header = "**Erreur de session**"
