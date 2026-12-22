@@ -117,7 +117,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_WELCOME_IMAGE = Path(__file__).resolve().parent / "ductor_images" / "welcome.png"
+_WELCOME_IMAGE = Path(__file__).resolve().parent / "ductor_images" / "logo_text.png"
 
 # Backward-compatible patch points used by tests.
 TypingContext = _TypingContext
@@ -712,7 +712,7 @@ class TelegramBot:
         *,
         thread_id: int | None = None,
     ) -> bool:
-        """Try to send welcome.png with caption. Returns True if caption was attached."""
+        """Try to send logo_text.png with caption. Returns True if caption was attached."""
         if not _WELCOME_IMAGE.is_file():
             return False
 
