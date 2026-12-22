@@ -147,7 +147,9 @@
         "max_parallel": 5,
         "timeout_seconds": 3600.0,
         "finished_retention_hours": 168,
-        "finished_keep_last": 100
+        "finished_keep_last": 100,
+        "progress_updates": false,
+        "progress_interval_seconds": 30
     },
     "cron_delivery_retry": {
         "enabled": false,

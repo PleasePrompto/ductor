@@ -251,6 +251,8 @@ Implementation status note:
 | `max_parallel` | `int` | `5` | Max concurrent running tasks per chat in `TaskHub` |
 | `timeout_seconds` | `float` | `3600.0` | Timeout per delegated task run |
 | `finished_retention_hours` | `int` | `168` | Age limit for finished task history (done/failed/cancelled); `0` disables age pruning |
+| `progress_updates` | `bool` | `false` | Show a single temporary progress message per private Telegram chat and topic in Telegram-only installations. Includes the running task count and age of the oldest task. Prompts, tool output and worker responses stay private. |
+| `progress_interval_seconds` | `int` | `30` | Refresh interval and minimum task age in seconds (10–3,600). Ductor removes the status message after work stops. |
 | `finished_keep_last` | `int` | `100` | Max finished tasks kept (newest first); `0` disables count pruning. Age and count are independent limits |
 
 ## `CronDeliveryRetryConfig`

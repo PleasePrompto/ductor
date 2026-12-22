@@ -212,6 +212,7 @@ class TelegramBot:
         self._update_observer: UpdateObserver | None = None
         self._upgrade_lock = asyncio.Lock()
         self._group_audit_task: asyncio.Task[None] | None = None
+        self._progress_task: asyncio.Task[None] | None = None
 
         allowed = set(config.allowed_user_ids)
         allowed_groups = set(config.allowed_group_ids)
@@ -1670,6 +1671,7 @@ class TelegramBot:
     async def shutdown(self) -> None:
         await _cancel_task(self._restart_watcher)
         await _cancel_task(self._group_audit_task)
+        await _cancel_task(self._progress_task)
         if self._update_observer:
             await self._update_observer.stop()
         if self._orchestrator:

@@ -248,6 +248,8 @@ class TasksConfig(BaseModel):
     timeout_seconds: float = 3600.0
     finished_retention_hours: int = 168
     finished_keep_last: int = 100
+    progress_updates: bool = False
+    progress_interval_seconds: int = Field(default=30, ge=10, le=3600)
 
 
 class CronDeliveryRetryConfig(BaseModel):

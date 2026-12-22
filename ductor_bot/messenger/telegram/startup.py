@@ -144,3 +144,8 @@ async def run_startup(bot: TelegramBot) -> None:
     # Audit groups on startup and start periodic 24h check
     await bot.audit_groups()
     bot._group_audit_task = asyncio.create_task(bot._run_group_audit_loop())
+
+    if bot._config.tasks.progress_updates and bot._config.transports == ["telegram"]:
+        from ductor_bot.messenger.telegram.task_progress import TaskProgress
+
+        bot._progress_task = asyncio.create_task(TaskProgress(bot).run())
