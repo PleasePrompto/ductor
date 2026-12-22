@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ductor_bot.config import AgentConfig, ApiConfig
+from ductor_bot.config import AgentConfig, ApiConfig, MatrixConfig, SlackConfig
 from ductor_bot.multiagent.models import SubAgentConfig, merge_sub_agent_config
 
 
@@ -198,3 +198,45 @@ def test_subagent_requires_explicit_cli_cwd(tmp_path: Path) -> None:
     assert merge_sub_agent_config(main, sub, home).cli_cwd is None
     sub.cli_cwd = str(tmp_path)
     assert merge_sub_agent_config(main, sub, home).cli_cwd == str(tmp_path.resolve())
+
+
+def test_telegram_subagent_uses_only_its_own_transport(tmp_path: Path) -> None:
+    main = AgentConfig(
+        transports=["matrix", "telegram", "slack"],
+        matrix=MatrixConfig(user_id="@main:example.org", access_token="matrix-main"),
+        slack=SlackConfig(bot_token="slack-main", app_token="slack-app"),
+        allowed_channel_ids=[-1001],
+    )
+    sub = SubAgentConfig(name="worker", telegram_token="worker-token")
+    result = merge_sub_agent_config(main, sub, tmp_path)
+
+    assert result.transport == "telegram"
+    assert result.transports == ["telegram"]
+    assert result.telegram_token == sub.telegram_token
+    assert result.allowed_channel_ids == []
+    assert result.matrix == MatrixConfig()
+    assert result.slack == SlackConfig()
+    assert main.transports == ["matrix", "telegram", "slack"]
+
+
+def test_matrix_subagent_uses_its_own_account_under_telegram(tmp_path: Path) -> None:
+    main = AgentConfig(telegram_token="main-token", allowed_user_ids=[42])
+    sub = SubAgentConfig(
+        name="worker",
+        transport="matrix",
+        matrix=MatrixConfig(user_id="@worker:example.org", allowed_users=["@user:example.org"]),
+    )
+    result = merge_sub_agent_config(main, sub, tmp_path)
+
+    assert result.transport == "matrix"
+    assert result.transports == ["matrix"]
+    assert result.matrix == sub.matrix
+    assert result.telegram_token == ""
+    assert result.allowed_user_ids == []
+
+
+def test_missing_matrix_account_never_reuses_main_credentials(tmp_path: Path) -> None:
+    main = AgentConfig(transport="matrix", matrix=MatrixConfig(access_token="matrix-main"))
+    sub = SubAgentConfig(name="worker", transport="matrix")
+    result = merge_sub_agent_config(main, sub, tmp_path)
+    assert result.matrix == MatrixConfig()

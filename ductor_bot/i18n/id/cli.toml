@@ -229,6 +229,7 @@ empty = "[dim]Tidak ada sub-agen yang dikonfigurasi.[/dim]"
 add_hint = "[dim]Gunakan 'ductor agents add <nama>' untuk membuat satu.[/dim]"
 
 [agents.add]
+invalid_path = "[bold red]Pilih nama direktori agen yang valid dan jalur tanpa tautan.[/bold red]"
 usage = "[bold red]Penggunaan: ductor agents add <nama>[/bold red]"
 reserved = "[bold red]Nama 'main' sudah dicadangkan.[/bold red]"
 exists = "[bold red]Agen '{name}' sudah ada.[/bold red]"

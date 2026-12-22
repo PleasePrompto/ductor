@@ -229,6 +229,7 @@ empty = "[dim]Nenhum sub-agente configurado.[/dim]"
 add_hint = "[dim]Use 'ductor agents add <nome>' para criar um.[/dim]"
 
 [agents.add]
+invalid_path = "[bold red]Escolha um nome de diretório válido para o agente e um caminho sem links.[/bold red]"
 usage = "[bold red]Uso: ductor agents add <nome>[/bold red]"
 reserved = "[bold red]O nome 'main' é reservado.[/bold red]"
 exists = "[bold red]Agente '{name}' já existe.[/bold red]"

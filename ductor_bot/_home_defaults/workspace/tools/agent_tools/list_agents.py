@@ -7,41 +7,21 @@ Usage:
 
 from __future__ import annotations
 
-import json
 import sys
-from pathlib import Path
 
-
-def _agents_path() -> Path:
-    """Resolve agents.json path (always in main agent home).
-
-    Sub-agents have DUCTOR_HOME = ~/.ductor/agents/<name>/, so we navigate
-    up to the main home.
-    """
-    import os
-
-    home = Path(os.environ.get("DUCTOR_HOME", str(Path.home() / ".ductor")))
-    direct = home / "agents.json"
-    if direct.is_file():
-        return direct
-    main_home = home.parent.parent
-    main_path = main_home / "agents.json"
-    if main_path.is_file() or (main_home / "config").is_dir():
-        return main_path
-    return direct
+if __package__:
+    from ._agent_paths import agents_path, check_agent_home, is_agent_name, load_agents
+else:
+    from _agent_paths import agents_path, check_agent_home, is_agent_name, load_agents
 
 
 def main() -> None:
-    path = _agents_path()
+    path = agents_path()
     if not path.is_file():
         print("No agents.json found. No sub-agents configured.")
         return
 
-    try:
-        agents = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        print("Error: Failed to read agents.json", file=sys.stderr)
-        sys.exit(1)
+    agents = load_agents(path)
 
     if not agents:
         print("No sub-agents configured.")
@@ -49,18 +29,24 @@ def main() -> None:
 
     print(f"Registered sub-agents ({len(agents)}):\n")
     for agent in agents:
-        name = agent.get("name", "?")
-        token = agent.get("telegram_token", "?")
+        name = agent.get("name")
+        if not isinstance(name, str) or not is_agent_name(name):
+            print("  Invalid agent name, skipping.", file=sys.stderr)
+            continue
         users = agent.get("allowed_user_ids", [])
         provider = agent.get("provider", "(inherited)")
         model = agent.get("model", "(inherited)")
 
         # Check if workspace exists
-        home = Path(_agents_path().parent / "agents" / name)
-        workspace_status = "exists" if home.is_dir() else "not created"
+        home = path.parent / "agents" / name
+        try:
+            check_agent_home(home)
+        except ValueError:
+            workspace_status = "invalid"
+        else:
+            workspace_status = "exists" if home.is_dir() else "not created"
 
         print(f"  {name}")
-        print(f"    Token:     {token[:8]}...")
         print(f"    Users:     {users}")
         print(f"    Provider:  {provider}")
         print(f"    Model:     {model}")

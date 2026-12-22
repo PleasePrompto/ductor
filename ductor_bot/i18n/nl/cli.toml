@@ -229,6 +229,7 @@ empty = "[dim]Geen sub-agents geconfigureerd.[/dim]"
 add_hint = "[dim]Gebruik 'ductor agents add <naam>' om er een aan te maken.[/dim]"
 
 [agents.add]
+invalid_path = "[bold red]Kies een geldige mapnaam voor de agent en een pad zonder koppelingen.[/bold red]"
 usage = "[bold red]Gebruik: ductor agents add <naam>[/bold red]"
 reserved = "[bold red]Naam 'main' is gereserveerd.[/bold red]"
 exists = "[bold red]Agent '{name}' bestaat al.[/bold red]"

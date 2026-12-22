@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from ductor_bot._home_defaults.workspace.tools.agent_tools._agent_paths import (
+    check_agent_home,
+    is_agent_name,
+)
 from ductor_bot.i18n import t_rich
 from ductor_bot.workspace.paths import DuctorPaths, resolve_paths
 
@@ -165,7 +170,12 @@ def _parse_int_list(raw: str, *, allow_negative: bool = False) -> list[int]:
     return result
 
 
-def validate_agent_name(name: str | None, agents: list[dict[str, object]]) -> str | None:
+def validate_agent_name(
+    name: str | None,
+    agents: list[dict[str, object]],
+    *,
+    home: Path | None = None,
+) -> str | None:
     """Validate an agent name for ``ductor agents add``. Returns clean name or None on error."""
     if not name:
         _console.print(t_rich("agents.add.usage"))
@@ -174,6 +184,15 @@ def validate_agent_name(name: str | None, agents: list[dict[str, object]]) -> st
     if name == "main":
         _console.print(t_rich("agents.add.reserved"))
         return None
+    if not is_agent_name(name):
+        _console.print(t_rich("agents.add.invalid_path"))
+        return None
+    if home is not None:
+        try:
+            check_agent_home(home / "agents" / name)
+        except ValueError:
+            _console.print(t_rich("agents.add.invalid_path"))
+            return None
     if any(str(a.get("name", "")).lower() == name for a in agents):
         _console.print(t_rich("agents.add.exists", name=name))
         return None
@@ -208,7 +227,7 @@ def agents_add(rest: list[str]) -> None:
 
     paths = resolve_paths()
     agents = load_agents_registry(paths)
-    name = validate_agent_name(rest[0] if rest else None, agents)
+    name = validate_agent_name(rest[0] if rest else None, agents, home=paths.ductor_home)
     if name is None:
         return
 
@@ -305,7 +324,8 @@ def agents_remove(rest: list[str]) -> None:
     agents_path = paths.ductor_home / "agents.json"
     atomic_json_save(agents_path, remaining)
     _console.print(t_rich("agents.remove.done", name=name))
-    _console.print(t_rich("agents.remove.data_hint", path=paths.ductor_home / "agents" / name))
+    if is_agent_name(name):
+        _console.print(t_rich("agents.remove.data_hint", path=paths.ductor_home / "agents" / name))
 
 
 def cmd_agents(args: list[str]) -> None:
