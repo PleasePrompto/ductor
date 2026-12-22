@@ -381,3 +381,18 @@ def test_resolve_opencode_bucket_with_overrides(
 
     assert result.provider == "opencode"
     assert result.cli_parameters == ["--variant", "high", "--print-logs"]
+
+
+def test_local_model_is_available_to_tasks_without_cloud_cache() -> None:
+    config = AgentConfig(
+        provider="codex", model="local-dev", codex_local_models={"local-dev": "llama:8b"}
+    )
+    task = resolve_cli_config(config, None)
+    assert task.model == "llama:8b"
+    assert not task.reasoning_effort
+
+
+@pytest.mark.parametrize("model", ["--help", "../model", "foo\n--arg"])
+def test_local_model_rejects_unsafe_values(model: str) -> None:
+    with pytest.raises(ValueError, match="model ID"):
+        AgentConfig(codex_local_models={"local-test": model})

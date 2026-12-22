@@ -3,6 +3,7 @@
     "log_level": "INFO",
     "provider": "claude",
     "model": "sonnet",
+    "codex_local_models": {},
     "language": "en",
     "ductor_home": "~/.ductor",
     "user_timezone": "Europe/Berlin",

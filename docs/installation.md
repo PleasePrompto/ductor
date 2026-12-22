@@ -145,7 +145,7 @@ Notes:
 - Docker image is built on first use when missing.
 - Container is reused between calls.
 - On Linux, ductor maps UID/GID to avoid root-owned files.
-- If Docker setup fails at startup, ductor logs warning and falls back to host execution.
+- If Docker setup fails, startup stops. A failed container recovery blocks interactive execution. Check the container logs before retrying. Host services and automation scripts still require a trusted account.
 
 Grok sandbox behavior:
 

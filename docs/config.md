@@ -8,6 +8,21 @@ Seed source: `<repo>/config.example.json` (source checkout) or packaged fallback
 
 Primary path: `ductor onboarding` (interactive wizard) writes `config.json` with user-provided values merged into `AgentConfig` defaults.
 
+## Use a local model through Codex
+
+First make sure the Codex CLI can run your model with your existing provider settings. ductor uses that CLI configuration. It does not configure or start a model server.
+
+```json
+{
+  "provider": "codex",
+  "model": "local-dev",
+  "codex_local_models": {"local-dev": "lab/llama:8b"}
+}
+```
+
+Replace the example model ID with the one your local provider expects. Restart ductor, then pick the alias under `/model` → Codex. The same alias works in tasks and as `@local-dev`. Use up to 20 short lowercase aliases starting with `local-`. Aliases keep slashes and tags out of Telegram callbacks. ductor sends the mapped ID to Codex without a cloud reasoning preset. The endpoint and data handling depend on your Codex settings.
+
+
 ## Load & Merge Behavior
 
 Config is merged in two places:

@@ -175,7 +175,38 @@ def resolve_cli_config(
     # 2. Resolve model
     model = overrides.model or base_config.model
 
-    # 3. Validate model
+    if provider == "codex" and model in base_config.codex_local_models:
+        model = base_config.codex_local_models[model]
+        reasoning_effort = ""
+    else:
+        _validate_task_model(provider, model, codex_cache)
+        reasoning_effort = _resolve_reasoning_effort(
+            provider, model, overrides, base_config, codex_cache
+        )
+
+    # 5. Merge CLI parameters: base per-provider bucket first, task overrides second.
+    #    argparse-style resolution — last flag wins at the CLI level.
+    #    `base_config.cli_parameters` is a CLIParametersConfig BaseModel with
+    #    per-provider fields. Mirrors the foreground pattern in orchestrator/core.py.
+    #    getattr+None fallback keeps this forward-compatible if a new provider is
+    #    added without a matching bucket.
+    base_params = getattr(base_config.cli_parameters, provider, None) or []
+    cli_parameters = [*base_params, *overrides.cli_parameters]
+
+    # 6. Return immutable config
+    return TaskExecutionConfig(
+        provider=provider,
+        model=model,
+        reasoning_effort=reasoning_effort,
+        cli_parameters=cli_parameters,
+        permission_mode=base_config.permission_mode,
+        working_dir=base_config.ductor_home,
+        file_access=base_config.file_access,
+        claude_account_dir=base_config.claude_account_dir if provider == "claude" else None,
+    )
+
+
+def _validate_task_model(provider: str, model: str, codex_cache: CodexModelCache | None) -> None:
     if provider == "claude":
         if model not in CLAUDE_MODELS:
             msg = f"Invalid Claude model: {model}. Must be one of {sorted(CLAUDE_MODELS)}"
@@ -201,36 +232,10 @@ def resolve_cli_config(
                 "or a <provider>/<model> ID"
             )
             raise DuctorError(msg)
-    else:  # codex
+    else:  # Codex is the remaining validated task provider.
         if codex_cache is None:
             msg = "Codex cache is required for Codex model validation"
             raise DuctorError(msg)
         if not codex_cache.validate_model(model):
             msg = f"Invalid Codex model: {model}"
             raise DuctorError(msg)
-
-    # 4. Resolve reasoning effort (Codex, Claude, Grok carry it; others drop it).
-    reasoning_effort = _resolve_reasoning_effort(
-        provider, model, overrides, base_config, codex_cache
-    )
-
-    # 5. Merge CLI parameters: base per-provider bucket first, task overrides second.
-    #    argparse-style resolution — last flag wins at the CLI level.
-    #    `base_config.cli_parameters` is a CLIParametersConfig BaseModel with
-    #    per-provider fields. Mirrors the foreground pattern in orchestrator/core.py.
-    #    getattr+None fallback keeps this forward-compatible if a new provider is
-    #    added without a matching bucket.
-    base_params = getattr(base_config.cli_parameters, provider, None) or []
-    cli_parameters = [*base_params, *overrides.cli_parameters]
-
-    # 6. Return immutable config
-    return TaskExecutionConfig(
-        provider=provider,
-        model=model,
-        reasoning_effort=reasoning_effort,
-        cli_parameters=cli_parameters,
-        permission_mode=base_config.permission_mode,
-        working_dir=base_config.ductor_home,
-        file_access=base_config.file_access,
-        claude_account_dir=base_config.claude_account_dir if provider == "claude" else None,
-    )

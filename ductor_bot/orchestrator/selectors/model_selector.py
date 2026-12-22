@@ -123,6 +123,8 @@ def _supported_efforts(orch: Orchestrator, model_id: str) -> tuple[str, ...]:
     if provider == "grok":
         return GROK_SUPPORTED_EFFORTS
     if provider == "codex":
+        if model_id in orch.config.codex_local_models:
+            return ()
         codex_cache = (
             orch._observers.codex_cache_obs.get_cache() if orch._observers.codex_cache_obs else None
         )
@@ -232,7 +234,16 @@ async def model_selector_start(
     are authenticated.
     """
     auth = await asyncio.to_thread(check_all_auth, orch.config.claude_account_dir)
-    authed = [name for name, res in auth.items() if res.status == AuthStatus.AUTHENTICATED]
+    authed = [
+        name
+        for name, res in auth.items()
+        if res.is_authenticated
+        or (
+            name == "codex"
+            and res.status == AuthStatus.INSTALLED
+            and orch.config.codex_local_models
+        )
+    ]
 
     header = await _status_line(orch, key)
 
@@ -246,7 +257,9 @@ async def model_selector_start(
         codex_cache = (
             orch._observers.codex_cache_obs.get_cache() if orch._observers.codex_cache_obs else None
         )
-        return await _build_model_step(provider, header, codex_cache)
+        return await _build_model_step(
+            provider, header, codex_cache, tuple(orch.config.codex_local_models)
+        )
 
     buttons: list[Button] = []
     if "claude" in authed:
@@ -323,8 +336,15 @@ async def handle_model_callback(  # noqa: PLR0911
         orch._observers.codex_cache_obs.get_cache() if orch._observers.codex_cache_obs else None
     )
 
-    if action == "p":
-        return await _build_model_step(payload, await _status_line(orch, key), codex_cache)
+    if action == "b" and payload == "root":
+        return await model_selector_start(orch, key)
+    if action in ("p", "b"):
+        return await _build_model_step(
+            payload,
+            await _status_line(orch, key),
+            codex_cache,
+            tuple(orch.config.codex_local_models),
+        )
 
     if action == "m":
         return await _handle_model_selected(orch, key, payload)
@@ -345,11 +365,6 @@ async def handle_model_callback(  # noqa: PLR0911
 
     if action == "e":
         return await _handle_effort_selected(orch, key, effort=payload)
-
-    if action == "b":
-        if payload == "root":
-            return await model_selector_start(orch, key)
-        return await _build_model_step(payload, await _status_line(orch, key), codex_cache)
 
     logger.warning("Unknown model selector callback: %s", data)
     return SelectorResponse(text=t("model.unknown_action"))
@@ -587,6 +602,7 @@ async def _build_model_step(
     provider: str,
     header: str,
     codex_cache: CodexModelCache | None = None,
+    local_models: tuple[str, ...] = (),
 ) -> SelectorResponse:
     """Build the model selection keyboard for a provider."""
     if provider in ("claude", "grok"):
@@ -635,7 +651,7 @@ async def _build_model_step(
     if provider == "opencode":
         return _build_opencode_step(header)
 
-    return _build_codex_step(header, codex_cache)
+    return _build_codex_step(header, codex_cache, local_models)
 
 
 def _build_opencode_step(header: str) -> SelectorResponse:
@@ -707,11 +723,13 @@ def _opencode_selector_models() -> list[str]:
     return ordered
 
 
-def _build_codex_step(header: str, codex_cache: CodexModelCache | None) -> SelectorResponse:
+def _build_codex_step(
+    header: str, codex_cache: CodexModelCache | None, local_models: tuple[str, ...]
+) -> SelectorResponse:
     """Build the model selection keyboard for Codex from the live cache."""
     # Use cache instead of live discovery
     codex_models = codex_cache.models if codex_cache else []
-    if not codex_models:
+    if not codex_models and not local_models:
         keyboard = ButtonGrid(
             rows=[
                 [Button(text=t("model.btn_back"), callback_data="ms:b:root")],
@@ -720,8 +738,9 @@ def _build_codex_step(header: str, codex_cache: CodexModelCache | None) -> Selec
         return SelectorResponse(text=f"{header}\n\n{t('model.no_codex')}", buttons=keyboard)
 
     rows: list[list[Button]] = [
-        [Button(text=m.display_name, callback_data=f"ms:m:{m.id}")] for m in codex_models
+        [Button(text=alias, callback_data=f"ms:m:{alias}")] for alias in local_models
     ]
+    rows.extend([Button(text=m.display_name, callback_data=f"ms:m:{m.id}")] for m in codex_models)
     rows.append([Button(text=t("model.btn_back"), callback_data="ms:b:root")])
 
     keyboard = ButtonGrid(rows=rows)
@@ -738,6 +757,8 @@ async def _handle_model_selected(
     Codex and Claude show a reasoning sub-selector; other providers switch
     directly.
     """
+    if model_id.startswith("local-") and model_id not in orch.config.codex_local_models:
+        return SelectorResponse(text=t("model.unknown_action"))
     provider = orch.models.provider_for(model_id)
 
     if provider in ("gemini", "antigravity"):

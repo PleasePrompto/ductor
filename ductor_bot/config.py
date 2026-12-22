@@ -456,6 +456,7 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
     log_level: str = "INFO"
     provider: str = "claude"
     model: str = "opus"
+    codex_local_models: dict[str, str] = Field(default_factory=dict, max_length=20)
     ductor_home: str = "~/.ductor"
     idle_timeout_minutes: int = 1440
     session_age_warning_hours: int = 12
@@ -514,6 +515,16 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
     allowed_channel_ids: list[int] = Field(default_factory=list)
     matrix: MatrixConfig = Field(default_factory=MatrixConfig)
     slack: SlackConfig = Field(default_factory=SlackConfig)
+
+    @field_validator("codex_local_models")
+    @classmethod
+    def validate_codex_local_models(cls, aliases: dict[str, str]) -> dict[str, str]:
+        for alias, model in aliases.items():
+            if not re.fullmatch(r"local-[a-z0-9][a-z0-9._-]{0,32}", alias):
+                raise ValueError("Codex local aliases must start with local- and use lowercase IDs")
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,191}", model) or ".." in model:
+                raise ValueError("Provide a model ID, not options, a path or a command")
+        return aliases
 
     @field_validator("cli_cwd")
     @classmethod

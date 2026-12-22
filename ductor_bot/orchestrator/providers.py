@@ -128,7 +128,10 @@ class ProviderManager:
                 logger.info("Provider [%s]: not found", provider)
 
         self._available_providers = frozenset(
-            name for name, res in auth_results.items() if res.is_authenticated
+            name
+            for name, res in auth_results.items()
+            if res.is_authenticated
+            or (name == "codex" and res.status == installed and self._config.codex_local_models)
         )
         cli_service.update_available_providers(self._available_providers)
 
@@ -187,6 +190,7 @@ class ProviderManager:
             | get_antigravity_models()
             | get_grok_models()
             | get_opencode_models()
+            | frozenset(self._config.codex_local_models)
         )
 
     def resolve_runtime_target(self, requested_model: str | None = None) -> tuple[str, str]:
@@ -272,6 +276,7 @@ class ProviderManager:
             elif pid == "codex":
                 cache = codex_cache_obs.get_cache() if codex_cache_obs else None
                 models = [m.id for m in cache.models] if cache and cache.models else []
+                models.extend(self._config.codex_local_models)
             elif pid == "antigravity":
                 antigravity = get_antigravity_models()
                 models = sorted(antigravity) if antigravity else sorted(ANTIGRAVITY_MODELS)

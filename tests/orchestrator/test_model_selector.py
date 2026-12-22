@@ -1568,3 +1568,18 @@ async def test_codex_topic_effort_is_session_scoped(orch: Orchestrator) -> None:
     assert session is not None
     assert session.reasoning_effort == "high"
     assert orch._config.reasoning_effort == global_before
+
+
+async def test_local_codex_model_without_cloud_login(orch: Orchestrator) -> None:
+    orch.config.codex_local_models = {"local-dev": "lab/llama:8b"}
+    key = SessionKey(chat_id=1)
+    with _patch_auth({"codex": AuthResult("codex", AuthStatus.INSTALLED)}):
+        response = await model_selector_start(orch, key)
+    assert response.buttons is not None
+    callback = response.buttons.rows[0][0].callback_data
+    assert callback == "ms:m:local-dev"
+    await handle_model_callback(orch, key, callback)
+    assert orch.config.model == "local-dev"
+    assert orch.config.provider == "codex"
+    await handle_model_callback(orch, key, "ms:m:local-stale")
+    assert orch.config.model == "local-dev"
