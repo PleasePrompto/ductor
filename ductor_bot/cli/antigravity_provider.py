@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import os
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -21,6 +19,7 @@ from ductor_bot.cli.types import CLIResponse
 from ductor_bot.config import ANTIGRAVITY_MODELS
 from ductor_bot.infra.platform import CREATION_FLAGS as _CREATION_FLAGS
 from ductor_bot.infra.process_tree import force_kill_process_tree
+from ductor_bot.text.response_format import classify_cli_error
 
 # Reuse the cross-platform directory-link helper (symlink with Windows junction
 # fallback) to work around agy's hidden-dotted-workspace bug; see
@@ -43,14 +42,9 @@ class AntigravityCLI(BaseCLI):
     a subprocess does not have. Both :meth:`send` and :meth:`send_streaming`
     drive the same ``--print`` command.
 
-    ``agy --print`` also silently drops its stdout when stdout is not a TTY
-    (pipe/subprocess/redirect) -- upstream bug
-    ``google-antigravity/antigravity-cli#76``. The answer is therefore read
-    back from agy's own per-conversation transcript
-    (``<home>/.gemini/antigravity-cli/brain/<conv-id>/.system_generated/logs/transcript.jsonl``),
-    taking the final ``source=MODEL, type=PLANNER_RESPONSE, status=DONE``
-    entry's ``content`` -- the clean answer without the intermediate tool-call
-    narration. stdout is used only as a fallback.
+    Only the subprocess's own stdout identifies this turn. Multiple chats can
+    share the same cwd, so neither the cwd cache nor a transcript's timestamp
+    establishes ownership. An empty response is an error.
 
     agy flags reference:
       --print / -p <prompt>   Non-interactive single-shot
@@ -105,8 +99,7 @@ class AntigravityCLI(BaseCLI):
         # instead of falling back to agy's own scratch sandbox
         # (~/.gemini/antigravity-cli/scratch). Because agy keys conversations by
         # cwd, this also keeps main agent, sub-agents and topics that use
-        # distinct working dirs isolated -- and matches the cwd the transcript
-        # reader resolves the answer from.
+        # distinct working dirs isolated.
         cmd += ["--add-dir", str(self._agy_workspace)]
 
         if self._config.model and self._config.model not in ANTIGRAVITY_MODELS:
@@ -115,7 +108,8 @@ class AntigravityCLI(BaseCLI):
         # Session resume / continue
         if resume_session:
             cmd += ["--conversation", resume_session]
-        elif continue_session:
+        elif continue_session and not self._config.chat_id:
+            # Never resume a workspace-wide latest conversation for a chat.
             cmd += ["--continue"]
 
         # Auto-approve when bypass mode is set
@@ -190,7 +184,7 @@ class AntigravityCLI(BaseCLI):
         env = antigravity_process_env(build_subprocess_env(self._config))
         proc = await asyncio.create_subprocess_exec(
             *cmd,
-            stdin=asyncio.subprocess.PIPE,
+            stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=cwd,
@@ -228,29 +222,18 @@ class AntigravityCLI(BaseCLI):
             if not timed_out and proc.returncode is None:
                 force_kill_process_tree(proc.pid)
 
-        stdout = stdout_bytes.decode(errors="replace") if stdout_bytes else ""
-        stderr = stderr_bytes.decode(errors="replace") if stderr_bytes else ""
+        stderr = stderr_bytes.decode(errors="replace")[:2000]
+        if proc.returncode == 0:
+            answer = parse_antigravity_json(stdout_bytes.decode(errors="replace"))
+            if answer.strip():
+                return CLIResponse(result=answer, returncode=proc.returncode, stderr=stderr)
+            logger.warning("Antigravity returned no answer on stdout")
 
-        # agy --print silently drops stdout in non-TTY subprocesses (upstream
-        # bug antigravity-cli#76), so prefer agy's own transcript file, which
-        # also yields the clean final answer without tool-call narration.
-        # stdout is the fallback for environments/versions where it works.
-        # Skip it when the CLI failed: the transcript then still holds the
-        # previous turn's answer, which would be shown as this turn's reply.
-        cli_failed = proc.returncode not in (None, 0)
-        transcript_answer = (
-            None if cli_failed else _read_transcript_answer(self._agy_workspace, env)
-        )
-        if transcript_answer is not None:
-            logger.debug("Antigravity answer read from transcript")
-            result_text = transcript_answer
-        else:
-            result_text = parse_antigravity_json(stdout)
-        is_error = cli_failed
-
+        # stderr may contain credentials or internal paths. Only expose
+        # the corresponding localized hint, never a partial stdout answer.
         return CLIResponse(
-            result=result_text,
-            is_error=is_error,
+            result=classify_cli_error(stderr) or "",
+            is_error=True,
             returncode=proc.returncode,
             stderr=stderr,
         )
@@ -280,12 +263,12 @@ class AntigravityCLI(BaseCLI):
             timeout_controller=timeout_controller,
         )
 
-        if response.result:
+        if response.result and not response.is_error:
             yield AssistantTextDelta(type="assistant", text=response.result)
 
         yield ResultEvent(
             type="result",
-            result=response.result,
+            result="__TIMEOUT__" if response.timed_out else response.result,
             is_error=response.is_error,
             returncode=response.returncode,
             session_id=response.session_id,
@@ -342,8 +325,9 @@ def _ensure_agy_link(link: Path, target: Path) -> bool:
         if link.is_symlink():
             if link.resolve() == target.resolve():
                 return True
-            link.unlink()
-        elif link.exists():
+            logger.warning("Antigravity workspace alias already points elsewhere")
+            return False
+        if link.exists():
             # A real directory occupies the path -- never clobber it.
             logger.warning("Antigravity: %s exists and is not a symlink; using scratch", link)
             return False
@@ -353,112 +337,3 @@ def _ensure_agy_link(link: Path, target: Path) -> bool:
         logger.warning("Antigravity: could not link %s -> %s (%s)", link, target, exc)
         return False
     return link.exists()
-
-
-# -- Transcript reading (workaround for antigravity-cli#76) --------------------
-#
-# ``agy --print`` completes the model round-trip but writes nothing to stdout
-# when stdout is not a TTY (pipe/subprocess). It persists the full turn to a
-# per-conversation JSONL transcript instead, so the answer is read from there.
-# See https://github.com/google-antigravity/antigravity-cli/issues/76
-
-
-def _agy_state_root(env: Mapping[str, str] | None = None) -> Path:
-    """Locate agy's per-user state dir, cross-platform.
-
-    agy stores conversations under ``<home>/.gemini/antigravity-cli`` where
-    ``<home>`` is the user's home directory on every platform -- ``HOME`` on
-    Linux/macOS, ``USERPROFILE`` on Windows. It is derived from the same
-    environment handed to the agy subprocess so ductor reads exactly where agy
-    wrote, falling back to the current user's home.
-    """
-    source = env if env is not None else os.environ
-    home = source.get("USERPROFILE") or source.get("HOME")
-    base = Path(home) if home else Path.home()
-    return base / ".gemini" / "antigravity-cli"
-
-
-def _read_transcript_answer(working_dir: Path, env: Mapping[str, str] | None = None) -> str | None:
-    """Return agy's final answer for *working_dir* from its transcript, or None.
-
-    The answer is the last ``source=MODEL, type=PLANNER_RESPONSE, status=DONE``
-    entry's ``content`` -- already free of the intermediate tool-call steps.
-    """
-    brain_dir = _resolve_brain_dir(working_dir, env)
-    if brain_dir is None:
-        return None
-    transcript = brain_dir / ".system_generated" / "logs" / "transcript.jsonl"
-    try:
-        raw = transcript.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-
-    answer: str | None = None
-    for line in raw.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        try:
-            entry = json.loads(stripped)
-        except json.JSONDecodeError:
-            continue
-        if (
-            isinstance(entry, dict)
-            and entry.get("source") == "MODEL"
-            and entry.get("type") == "PLANNER_RESPONSE"
-            and entry.get("status") == "DONE"
-        ):
-            content = entry.get("content")
-            if isinstance(content, str) and content.strip():
-                answer = content
-    return answer
-
-
-def _resolve_brain_dir(working_dir: Path, env: Mapping[str, str] | None = None) -> Path | None:
-    """Locate the ``brain/<conv-id>`` dir for *working_dir*'s latest turn."""
-    root = _agy_state_root(env)
-    brain_root = root / "brain"
-
-    conv_id = _conv_id_for_cwd(root, working_dir)
-    if conv_id:
-        candidate = brain_root / conv_id
-        if candidate.is_dir():
-            return candidate
-
-    return _newest_brain_dir(brain_root)
-
-
-def _conv_id_for_cwd(root: Path, working_dir: Path) -> str | None:
-    """Map a working directory to its conversation id via agy's cwd cache."""
-    mapping_path = root / "cache" / "last_conversations.json"
-    try:
-        mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if not isinstance(mapping, dict):
-        return None
-    for key in (str(working_dir), os.path.realpath(working_dir)):
-        conv = mapping.get(key)
-        if isinstance(conv, str) and conv:
-            return conv
-    return None
-
-
-def _newest_brain_dir(brain_root: Path) -> Path | None:
-    """Return the conversation dir with the most recently written transcript."""
-    try:
-        candidates = [entry for entry in brain_root.iterdir() if entry.is_dir()]
-    except OSError:
-        return None
-    best: Path | None = None
-    best_mtime = -1.0
-    for directory in candidates:
-        transcript = directory / ".system_generated" / "logs" / "transcript.jsonl"
-        try:
-            mtime = transcript.stat().st_mtime
-        except OSError:
-            continue
-        if mtime > best_mtime:
-            best_mtime = mtime
-            best = directory
-    return best
