@@ -212,6 +212,14 @@ class TelegramBot:
         self._sequential.set_abort_handler(self._on_abort)
         self._sequential.set_abort_all_handler(self._on_abort_all)
         self._sequential.set_quick_command_handler(self._on_quick_command)
+        self._register_middleware()
+        self._register_handlers()
+        self._register_member_handlers()
+        self._dp.include_router(self._router)
+        self._dp.startup.register(self._on_startup)
+
+    def _register_middleware(self) -> None:
+        config = self._config
         auth = AuthMiddleware(
             self._allowed_users,
             allowed_group_ids=self._allowed_groups,
@@ -222,7 +230,7 @@ class TelegramBot:
         async def switch_account(alias: str) -> bool:
             return await self._orch.switch_claude_account(alias)
 
-        accounts = AccountMiddleware(config, agent_name, switch_account)
+        accounts = AccountMiddleware(config, self._agent_name, switch_account)
         if config.managed_topics:
             topics = ManagedTopicMiddleware(config, self._bot, self._is_addressed)
             self._router.message.outer_middleware(topics)
@@ -235,11 +243,6 @@ class TelegramBot:
         projects = ProjectMiddleware(self)
         self._router.message.outer_middleware(projects)
         self._router.callback_query.outer_middleware(projects)
-
-        self._register_handlers()
-        self._register_member_handlers()
-        self._dp.include_router(self._router)
-        self._dp.startup.register(self._on_startup)
 
     @property
     def _orch(self) -> Orchestrator:
@@ -1454,13 +1457,13 @@ class TelegramBot:
             media_prompt = await resolve_media_text(
                 self._bot,
                 message,
-                paths.telegram_files_dir,
-                paths.workspace,
+                paths,
                 notify_on_error=message.chat.type not in ("group", "supergroup")
                 or (
                     self._config.group_media_error_notify
                     and self._group_delivery(message) != "silent"
                 ),
+                absolute_paths=self._config.has_host_projects,
             )
             if media_prompt is None:
                 return None

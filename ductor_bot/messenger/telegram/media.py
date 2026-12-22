@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from aiogram import Bot
     from aiogram.types import Message
 
+    from ductor_bot.workspace.paths import DuctorPaths
+
 logger = logging.getLogger(__name__)
 
 
@@ -134,15 +136,16 @@ def should_drop_in_group(
 async def resolve_media_text(
     bot: Bot,
     message: Message,
-    telegram_files_dir: Path,
-    workspace: Path,
+    paths: DuctorPaths,
     *,
     notify_on_error: bool = True,
+    absolute_paths: bool = False,
 ) -> str | None:
     """Download media from *message*, update index, return agent prompt.
 
     Returns ``None`` if the download fails or the message has no media.
     """
+    telegram_files_dir = paths.telegram_files_dir
     try:
         await asyncio.to_thread(telegram_files_dir.mkdir, parents=True, exist_ok=True)
         info = await download_media(bot, message, telegram_files_dir)
@@ -160,7 +163,7 @@ async def resolve_media_text(
     except (OSError, yaml.YAMLError):
         logger.warning("Index update failed", exc_info=True)
 
-    return build_media_prompt(info, workspace)
+    return build_media_prompt(info, paths.workspace, absolute_paths=absolute_paths)
 
 
 # ---------------------------------------------------------------------------
@@ -284,6 +287,8 @@ def _extract_sticker(msg: Message) -> _MediaTuple | None:
 # ---------------------------------------------------------------------------
 
 
-def build_media_prompt(info: MediaInfo, workspace: Path) -> str:
+def build_media_prompt(info: MediaInfo, workspace: Path, *, absolute_paths: bool = False) -> str:
     """Build the Telegram-specific prompt for a received media file."""
-    return _build_media_prompt_generic(info, workspace, transport="Telegram")
+    return _build_media_prompt_generic(
+        info, workspace, transport="Telegram", absolute_paths=absolute_paths
+    )

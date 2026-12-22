@@ -659,6 +659,11 @@ class AgentConfig(BaseModel, hide_input_in_errors=True):
         return self
 
     @property
+    def has_host_projects(self) -> bool:
+        """Host project launches may run outside the workspace."""
+        return not self.docker.enabled and bool(self.cli_cwd or self.project_roots)
+
+    @property
     def is_multi_transport(self) -> bool:
         """True when more than one transport is configured."""
         return len(self.transports) > 1

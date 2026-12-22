@@ -23,14 +23,19 @@ def build_media_prompt(
     workspace: Path,
     *,
     transport: str = "",
+    absolute_paths: bool = False,
 ) -> str:
     """Build the prompt injected into the orchestrator for a received file.
 
-    Paths are relative to *workspace* so they work in both host and Docker.
+    Docker uses workspace-relative paths. Project launches need absolute paths.
     """
-    rel_path: Path | str = info.path
-    with contextlib.suppress(ValueError):
-        rel_path = info.path.relative_to(workspace)
+    rel_path = info.path
+    tools = Path("tools/media_tools")
+    if absolute_paths:
+        tools = workspace / tools
+    else:
+        with contextlib.suppress(ValueError):
+            rel_path = info.path.relative_to(workspace)
 
     via = f" via {transport}" if transport else ""
     lines = [
@@ -40,20 +45,20 @@ def build_media_prompt(
         f"Type: {info.media_type}",
         f"Original filename: {info.file_name}",
         "",
-        "Check tools/media_tools/CLAUDE.md for file handling instructions.",
+        f"Check {tools}/CLAUDE.md for file handling instructions.",
     ]
 
     if info.original_type in ("voice", "audio"):
         lines.append(
             "This is an audio/voice message. Use "
-            f"tools/media_tools/transcribe_audio.py --file {rel_path} "
+            f"{tools}/transcribe_audio.py --file {rel_path} "
             "to transcribe it, then respond to the content."
         )
 
     if info.original_type in ("video", "video_note"):
         lines.append(
             "This is a video file. Use "
-            f"tools/media_tools/process_video.py --file {rel_path} "
+            f"{tools}/process_video.py --file {rel_path} "
             "to extract keyframes and transcribe audio, then respond to the content."
         )
 
