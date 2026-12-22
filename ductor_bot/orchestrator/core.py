@@ -489,6 +489,7 @@ class Orchestrator:
         else:
             model, provider = active.model, active.provider
         await self._sessions.reset_provider_session(key, provider=provider, model=model)
+        self._observers.automation_context.clear(key)
         logger.info("Current provider session reset provider=%s model=%s", provider, model)
         return provider
 
@@ -506,6 +507,7 @@ class Orchestrator:
             provider=provider,
             model=model,
         )
+        self._observers.automation_context.clear(key)
         logger.info("Active provider session reset provider=%s model=%s", provider, model)
         return provider
 

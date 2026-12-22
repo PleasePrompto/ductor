@@ -263,6 +263,11 @@ def main() -> None:
         help="Suppress the Telegram push when the job succeeds. "
         "Errors are still delivered. Useful for nightly technical jobs.",
     )
+    parser.add_argument(
+        "--inject-into-session",
+        action="store_true",
+        help="Provide delivered reports to the next user turn in this chat/topic.",
+    )
     args = parser.parse_args()
 
     missing = [p for p in ("name", "title", "description", "schedule") if not getattr(args, p)]
@@ -328,6 +333,8 @@ def main() -> None:
         job["quiet_end"] = args.quiet_end
     if args.dependency:
         job["dependency"] = args.dependency.strip()
+    if args.inject_into_session:
+        job["inject_into_session"] = True
     if args.silent_on_success:
         job["silent_on_success"] = True
     chat_id = os.environ.get("DUCTOR_CHAT_ID", "")

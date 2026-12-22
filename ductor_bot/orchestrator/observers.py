@@ -34,6 +34,7 @@ from ductor_bot.config_reload import ConfigReloader
 from ductor_bot.cron.manager import CronManager
 from ductor_bot.cron.observer import CronObserver
 from ductor_bot.heartbeat import HeartbeatObserver
+from ductor_bot.orchestrator.automation_context import AutomationContext
 from ductor_bot.webhook.manager import WebhookManager
 from ductor_bot.webhook.models import WebhookResult
 from ductor_bot.webhook.observer import WebhookObserver
@@ -51,6 +52,7 @@ class ObserverManager:
         self._config = config
         self._paths = paths
         self.heartbeat = HeartbeatObserver(config)
+        self.automation_context = AutomationContext()
         self.cleanup = CleanupObserver(config, paths)
 
         self.cron: CronObserver | None = None
@@ -236,7 +238,6 @@ class ObserverManager:
             from_background_result,
             from_cron_result,
             from_heartbeat,
-            from_webhook_cron_result,
         )
 
         if self.cron:
@@ -262,6 +263,7 @@ class ObserverManager:
                 return env.delivered, env.delivery_error
 
             self.cron.set_result_handler(_on_cron)
+            self.cron.remember_result = self.automation_context.remember
 
         async def _on_heartbeat(
             chat_id: int,
@@ -281,11 +283,16 @@ class ObserverManager:
             self.background.set_result_handler(_on_bg)
 
         if self.webhook:
-
-            async def _on_webhook(result: WebhookResult) -> None:
-                if result.mode != "wake":
-                    await bus.submit(from_webhook_cron_result(result))
-
-            self.webhook.set_result_handler(_on_webhook)
+            self.webhook.set_result_handler(lambda result: self._deliver_webhook(bus, result))
             if wake_handler:
                 self.webhook.set_wake_handler(wake_handler)
+
+    async def _deliver_webhook(self, bus: MessageBus, result: WebhookResult) -> None:
+        from ductor_bot.bus.adapters import from_webhook_cron_result
+
+        if result.mode == "wake":
+            return
+        env = from_webhook_cron_result(result)
+        await bus.submit(env)
+        if result.target and env.delivered and result.status == "success":
+            self.automation_context.remember(result.target, result.result_text)

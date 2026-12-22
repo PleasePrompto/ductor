@@ -220,6 +220,18 @@ class TelegramTransport:
         if env.result_text:
             await send_rich(self._bot.bot_instance, env.chat_id, env.result_text, self._opts(env))
 
+    async def _deliver_webhook_cron(self, env: Envelope) -> None:
+        # External data must never be interpreted as file or inline button directives.
+        from ductor_bot.messenger.telegram.sender import _send_text_chunks
+
+        title = env.metadata.get("hook_title", "?")
+        text = f"**WEBHOOK: {title}**\n\n{env.result_text or env.status}"
+        _, env.delivered = await _send_text_chunks(
+            self._bot.bot_instance, env.chat_id, text, thread_id=env.topic_id
+        )
+        if not env.delivered:
+            env.delivery_error = "TelegramNetworkError"
+
     async def _deliver_cron(self, env: Envelope) -> None:
         """Deliver cron result to a specific chat/topic (unicast).
 
@@ -316,6 +328,7 @@ _HANDLERS: dict[Origin, _Handler] = {
     Origin.TASK_RESULT: TelegramTransport._deliver_task_result,
     Origin.TASK_QUESTION: TelegramTransport._deliver_task_question,
     Origin.WEBHOOK_WAKE: TelegramTransport._deliver_webhook_wake,
+    Origin.WEBHOOK_CRON: TelegramTransport._deliver_webhook_cron,
 }
 
 _BROADCAST_HANDLERS: dict[Origin, _Handler] = {

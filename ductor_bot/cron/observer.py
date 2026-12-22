@@ -23,6 +23,7 @@ from ductor_bot.infra.base_task_observer import BaseTaskObserver
 from ductor_bot.infra.file_watcher import FileWatcher
 from ductor_bot.infra.task_runner import execute_in_task_folder
 from ductor_bot.log_context import set_log_context
+from ductor_bot.session.key import SessionKey
 from ductor_bot.utils.quiet_hours import check_quiet_hour
 
 if TYPE_CHECKING:
@@ -94,6 +95,7 @@ class CronObserver(BaseTaskObserver):
         super().__init__(paths, config, codex_cache)
         self._manager = manager
         self._on_result: CronResultCallback | None = None
+        self.remember_result: Callable[[SessionKey, str], None] | None = None
         self._scheduled: dict[str, asyncio.Task[None]] = {}
         self._executing: set[str] = set()
         self._reschedule_lock = asyncio.Lock()
@@ -361,10 +363,23 @@ class CronObserver(BaseTaskObserver):
         if not self._on_result:
             return False, "no result handler registered"
         try:
-            return await self._on_result(job_title, result_text, status, *routing)
+            delivered, error = await self._on_result(job_title, result_text, status, *routing)
         except Exception as exc:
             logger.exception("Error in cron result handler for job %s", job_id)
             return False, type(exc).__name__
+
+        if delivered and status == "success" and routing[0] and self.remember_result:
+            job = self._manager.get_job(job_id)
+            if (
+                job
+                and job.inject_into_session
+                and not job.silent_on_success
+                and routing == (job.chat_id, job.topic_id, job.transport)
+            ):
+                self.remember_result(
+                    SessionKey(job.transport, job.chat_id, job.topic_id), result_text
+                )
+        return delivered, error
 
     async def _delivery_retry_loop(self) -> None:
         """Periodically retry preserved delivery failures without rerunning the agent."""

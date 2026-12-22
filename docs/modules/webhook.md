@@ -142,3 +142,15 @@ Antigravity is not supported in webhook `cron_task` mode because that path uses 
 - request body size limit (`max_body_bytes`)
 - sliding-window rate limit
 - external payload boundary markers injected into prompt
+
+### Discussing a webhook report in one Telegram topic
+
+For `cron_task` hooks, set `"session_target": "tg:-1001234567890:42"` in the
+hook entry of `webhooks.json` to limit delivery to that group and topic.
+A private chat uses `tg:123456`. Use IDs listed in `allowed_group_ids` or
+`allowed_user_ids`. Invalid or unauthorized targets block execution. A missing
+Telegram transport prevents delivery. The payload cannot select the destination.
+The next user turn there receives the same one-shot context as a targeted
+[cron report](cron.md#discussing-delivered-reports). Empty or omitted
+`session_target` keeps broadcast behavior and skips this context.
+A `wake` hook already runs in the live session.

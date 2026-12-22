@@ -151,6 +151,7 @@ async def _prepare_normal(
         model=req_model,
     )
     prompt = orch._hook_registry.apply(text, hook_ctx)
+    prompt = orch._observers.automation_context.apply(key, prompt)
 
     timeout_secs = resolve_timeout(orch._config, "normal")
     request = AgentRequest(
