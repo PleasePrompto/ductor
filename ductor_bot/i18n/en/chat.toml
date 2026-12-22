@@ -2,6 +2,12 @@
 
 # -- Session management -------------------------------------------------------
 
+[account]
+current = "Current Claude account: {alias}. Select an account for future requests from the main bot."
+selected = "New Claude requests will use {alias}."
+expired = "Selection expired. Open /account again."
+failed = "Could not switch accounts. Check the profile and login on the host."
+
 [session]
 model_unavailable = "Codex cannot use {model} with this account. Choose another model with /model. Your session is saved."
 error_header = "**Session Error**"
@@ -97,6 +103,7 @@ interrupted_body = "A task was interrupted during restart.\n`{preview}`\nPlease 
 # -- Memory --------------------------------------------------------------------
 
 [memory]
+size_warning = "MAINMEMORY.md has reached {size} bytes. Consider condensing older entries."
 header = "**Main Memory**"
 empty = "Empty. The agent will build memory as you interact."
 empty_tip = "*Tip: Ask your agent to \"remember\" something to get started.*"

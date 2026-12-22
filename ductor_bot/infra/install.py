@@ -10,6 +10,14 @@ from typing import Literal
 
 logger = logging.getLogger(__name__)
 
+# Available extras and their key package + description
+INTEGRATIONS: dict[str, tuple[str, str]] = {
+    "matrix": ("nio", "Matrix messenger support (matrix-nio)"),
+    "slack": ("slack_bolt", "Slack messenger support (slack-bolt)"),
+    "api": ("nacl", "WebSocket API with E2E encryption (PyNaCl)"),
+}
+
+
 InstallMode = Literal["pipx", "uv", "pip", "dev"]
 
 _PACKAGE_NAME = "ductor"

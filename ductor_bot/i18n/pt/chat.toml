@@ -3,6 +3,12 @@
 
 # -- Gerenciamento de sessão ---------------------------------------------------
 
+[account]
+current = "Conta Claude atual: {alias}. Escolha a conta para os próximos pedidos do bot principal."
+selected = "Os próximos pedidos ao Claude usarão {alias}."
+expired = "Seleção expirada. Abra /account novamente."
+failed = "Não foi possível trocar de conta. Verifique o perfil e o login no servidor."
+
 [session]
 model_unavailable = "O Codex não pode usar {model} com esta conta. Escolha outro modelo com /model. A sessão foi preservada."
 error_header = "**Erro de Sessão**"
@@ -96,6 +102,7 @@ interrupted_body = "Uma tarefa foi interrompida durante a reinicialização.\n`{
 # -- Memória -------------------------------------------------------------------
 
 [memory]
+size_warning = "MAINMEMORY.md atingiu {size} bytes. Considere resumir as entradas antigas."
 header = "**Memória Principal**"
 empty = "Vazia. O agente vai construir a memória conforme vocês interagem."
 empty_tip = "*Dica: Peça ao seu agente para \"lembrar\" algo para começar.*"

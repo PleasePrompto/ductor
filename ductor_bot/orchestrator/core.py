@@ -58,6 +58,7 @@ from ductor_bot.orchestrator.hooks import (
     build_memory_reflection_hook,
 )
 from ductor_bot.orchestrator.memory_flush import MemoryFlusher
+from ductor_bot.orchestrator.memory_guard import MemoryGuard
 from ductor_bot.orchestrator.observers import ObserverManager
 from ductor_bot.orchestrator.providers import ProviderManager
 from ductor_bot.orchestrator.registry import CommandRegistry, OrchestratorResult
@@ -154,6 +155,7 @@ class Orchestrator:
                 permission_mode=config.permission_mode,
                 reasoning_effort=config.reasoning_effort,
                 gemini_api_key=config.gemini_api_key,
+                claude_account_dir=config.claude_account_dir,
                 docker_container=docker_container,
                 claude_cli_parameters=tuple(config.cli_parameters.claude),
                 codex_cli_parameters=tuple(config.cli_parameters.codex),
@@ -195,6 +197,7 @@ class Orchestrator:
         )
         self._api_stop: Callable[[], Awaitable[None]] | None = None
         self._inflight_tracker = InflightTracker(paths.inflight_turns_path)
+        self.memory_guard = MemoryGuard(paths)
         self._memory_flusher: MemoryFlusher | None = (
             MemoryFlusher(
                 config.memory_flush,
@@ -259,6 +262,25 @@ class Orchestrator:
     def available_providers(self) -> frozenset[str]:
         """Public access to the set of authenticated providers."""
         return self._providers.available_providers
+
+    async def switch_claude_account(self, alias: str) -> bool:
+        """Validate and persist a new profile before changing subsequent launches."""
+        from ductor_bot.cli.auth import AuthStatus, check_all_auth
+        from ductor_bot.config import update_config_file_async
+
+        directory = self._config.claude_accounts.get(alias)
+        if not directory or self._cli_service.docker_enabled:
+            return False
+        results = await asyncio.to_thread(check_all_auth, directory)
+        if not results["claude"].is_authenticated:
+            return False
+        await update_config_file_async(self._paths.config_path, claude_account=alias)
+        self._config.claude_account = alias
+        self._cli_service.update_claude_account_dir(directory)
+        self._providers.apply_auth_results(
+            results, auth_status_enum=AuthStatus, cli_service=self._cli_service
+        )
+        return True
 
     @property
     def cli_service(self) -> CLIService:
@@ -487,6 +509,7 @@ class Orchestrator:
         else:
             model, provider = active.model, active.provider
         await self._sessions.reset_provider_session(key, provider=provider, model=model)
+        self._observers.automation_context.clear(key)
         logger.info("Current provider session reset provider=%s model=%s", provider, model)
         return provider
 
@@ -504,6 +527,7 @@ class Orchestrator:
             provider=provider,
             model=model,
         )
+        self._observers.automation_context.clear(key)
         logger.info("Active provider session reset provider=%s model=%s", provider, model)
         return provider
 

@@ -72,6 +72,7 @@ class TaskExecutionConfig:
     permission_mode: str
     working_dir: str
     file_access: str
+    claude_account_dir: str | None = None
 
 
 def _static_effort(
@@ -221,4 +222,5 @@ def resolve_cli_config(
         permission_mode=base_config.permission_mode,
         working_dir=base_config.ductor_home,
         file_access=base_config.file_access,
+        claude_account_dir=base_config.claude_account_dir if provider == "claude" else None,
     )

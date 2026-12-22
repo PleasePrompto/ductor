@@ -356,7 +356,7 @@ async def _build_status(orch: Orchestrator, key: SessionKey) -> str:
             bg_lines.append(f"  `{bg_t.task_id}` {bg_t.prompt[:40]}... ({age:.0f}s)")
         bg_block = "\n".join(bg_lines)
 
-    auth = await asyncio.to_thread(check_all_auth)
+    auth = await asyncio.to_thread(check_all_auth, orch.config.claude_account_dir)
     auth_lines: list[str] = []
     for provider, result in auth.items():
         age_label = f" ({result.age_human})" if result.age_human else ""

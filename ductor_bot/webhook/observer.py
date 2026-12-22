@@ -6,12 +6,14 @@ import asyncio
 import logging
 import secrets
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from ductor_bot.cli.param_resolver import TaskOverrides
 from ductor_bot.infra.base_task_observer import BaseTaskObserver
 from ductor_bot.infra.file_watcher import FileWatcher
 from ductor_bot.infra.task_runner import execute_in_task_folder
+from ductor_bot.session.key import SessionKey
 from ductor_bot.utils.quiet_hours import check_quiet_hour
 from ductor_bot.webhook.models import WebhookResult, render_template
 from ductor_bot.webhook.server import WebhookServer
@@ -20,6 +22,7 @@ if TYPE_CHECKING:
     from ductor_bot.cli.codex_cache import CodexModelCache
     from ductor_bot.config import AgentConfig
     from ductor_bot.webhook.manager import WebhookManager
+    from ductor_bot.webhook.models import WebhookEntry
     from ductor_bot.workspace.paths import DuctorPaths
 
 logger = logging.getLogger(__name__)
@@ -139,45 +142,21 @@ class WebhookObserver(BaseTaskObserver):
                 status="error:not_found",
             )
 
+        target = None
+        if hook.session_target != "":
+            target = self._authorized_target(hook.session_target)
+            if hook.mode != "cron_task" or target is None:
+                self._manager.record_trigger(hook_id, error="error:invalid_session_target")
+                return WebhookResult(
+                    hook_id, hook.title, hook.mode, "", "error:invalid_session_target"
+                )
+
         rendered = render_template(hook.prompt_template, payload)
         safe_prompt = f"{_SAFETY_START}\n{rendered}\n{_SAFETY_END}"
 
         logger.info("Webhook dispatch starting hook=%s mode=%s", hook_id, hook.mode)
         try:
-            if hook.mode == "wake":
-                if hook.provider or hook.model or hook.reasoning_effort or hook.cli_parameters:
-                    # Pre-#176 or hand-edited hooks may still carry overrides;
-                    # they cannot apply to a resumed session (tools reject them
-                    # at creation time now) — warn instead of silently dropping.
-                    logger.warning(
-                        "Webhook hook=%s mode=wake ignores execution overrides "
-                        "(provider/model/effort/cli_parameters); use mode=cron_task",
-                        hook_id,
-                    )
-                result = await self._dispatch_wake(hook_id, hook.title, safe_prompt)
-            elif hook.mode == "cron_task":
-                # Build TaskOverrides from hook
-                overrides = TaskOverrides(
-                    provider=hook.provider,
-                    model=hook.model,
-                    reasoning_effort=hook.reasoning_effort,
-                    cli_parameters=hook.cli_parameters,
-                )
-                result = await self._dispatch_cron_task(
-                    hook_id,
-                    hook.title,
-                    hook.task_folder,
-                    safe_prompt,
-                    overrides,
-                )
-            else:
-                result = WebhookResult(
-                    hook_id=hook_id,
-                    hook_title=hook.title,
-                    mode=hook.mode,
-                    result_text="",
-                    status=f"error:unknown_mode_{hook.mode}",
-                )
+            result = await self._execute_hook(hook, safe_prompt)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -196,6 +175,8 @@ class WebhookObserver(BaseTaskObserver):
         error = result.status if result.status != "success" else None
         self._manager.record_trigger(hook_id, error=error)
 
+        if target:
+            result = replace(result, target=target)
         if self._on_result:
             try:
                 await self._on_result(result)
@@ -205,6 +186,57 @@ class WebhookObserver(BaseTaskObserver):
                 logger.exception("Webhook result handler error hook=%s", hook_id)
 
         return result
+
+    async def _execute_hook(self, hook: WebhookEntry, safe_prompt: str) -> WebhookResult:
+        hook_id = hook.id
+        if hook.mode == "wake":
+            if hook.provider or hook.model or hook.reasoning_effort or hook.cli_parameters:
+                # Pre-#176 or hand-edited hooks may still carry overrides;
+                # they cannot apply to a resumed session (tools reject them
+                # at creation time now) — warn instead of silently dropping.
+                logger.warning(
+                    "Webhook hook=%s mode=wake ignores execution overrides "
+                    "(provider/model/effort/cli_parameters); use mode=cron_task",
+                    hook_id,
+                )
+            return await self._dispatch_wake(hook_id, hook.title, safe_prompt)
+        if hook.mode == "cron_task":
+            # Build TaskOverrides from hook
+            overrides = TaskOverrides(
+                provider=hook.provider,
+                model=hook.model,
+                reasoning_effort=hook.reasoning_effort,
+                cli_parameters=hook.cli_parameters,
+            )
+            return await self._dispatch_cron_task(
+                hook_id,
+                hook.title,
+                hook.task_folder,
+                safe_prompt,
+                overrides,
+            )
+        return WebhookResult(
+            hook_id=hook_id,
+            hook_title=hook.title,
+            mode=hook.mode,
+            result_text="",
+            status=f"error:unknown_mode_{hook.mode}",
+        )
+
+    def _authorized_target(self, value: str) -> SessionKey | None:
+        if not isinstance(value, str) or not value.startswith("tg:"):
+            return None
+        try:
+            target = SessionKey.parse(value)
+        except ValueError:
+            return None
+        if target.topic_id is not None and target.topic_id <= 0:
+            return None
+        if (target.chat_id > 0 and target.chat_id in self._config.allowed_user_ids) or (
+            target.chat_id < 0 and target.chat_id in self._config.allowed_group_ids
+        ):
+            return target
+        return None
 
     async def _dispatch_wake(
         self,

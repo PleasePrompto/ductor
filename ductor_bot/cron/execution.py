@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from shutil import which
 
+from ductor_bot.claude_accounts import claude_account_env
 from ductor_bot.cli.codex_events import parse_codex_jsonl
 from ductor_bot.cli.gemini_events import parse_gemini_json
 from ductor_bot.cli.gemini_utils import find_gemini_cli
@@ -31,6 +32,7 @@ class OneShotCommand:
     stdin_input: bytes | None = None
     env_overrides: dict[str, str] = field(default_factory=dict)
     cleanup_paths: list[Path] = field(default_factory=list)
+    claude_account_dir: str | None = None
 
 
 def build_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneShotCommand | None:
@@ -139,7 +141,7 @@ def _build_claude_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneShotC
     # Add extra CLI parameters
     cmd.extend(exec_config.cli_parameters)
     cmd += ["--", prompt]
-    return OneShotCommand(cmd=cmd)
+    return OneShotCommand(cmd=cmd, claude_account_dir=exec_config.claude_account_dir)
 
 
 def _build_gemini_cmd(exec_config: TaskExecutionConfig, prompt: str) -> OneShotCommand | None:
@@ -274,6 +276,8 @@ async def execute_one_shot(
     """Run one provider CLI command with timeout and normalized status/result."""
     stdin_input = one_shot.stdin_input
     env = {**os.environ, **one_shot.env_overrides} if one_shot.env_overrides else None
+    if one_shot.claude_account_dir is not None:
+        env = claude_account_env(env or os.environ, one_shot.claude_account_dir)
     try:
         proc = await asyncio.create_subprocess_exec(
             *one_shot.cmd,

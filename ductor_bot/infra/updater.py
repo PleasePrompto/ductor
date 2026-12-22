@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -72,7 +73,9 @@ def _normalize_target_version(target_version: str | None) -> str | None:
 
 def _is_newer_version(candidate: str, current: str) -> bool:
     """Return True when *candidate* is strictly newer than *current*."""
-    return _parse_version(candidate) > _parse_version(current)
+    return bool(re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", candidate)) and _parse_version(
+        candidate
+    ) > _parse_version(current)
 
 
 def _build_upgrade_command(
@@ -82,30 +85,25 @@ def _build_upgrade_command(
     force_reinstall: bool,
 ) -> list[str]:
     """Build provider-specific upgrade command."""
-    if mode == "pipx":
-        # On non-Windows, prefer `pipx upgrade` for plain upgrades (no pin).
-        if target_version is None and not force_reinstall and sys.platform != "win32":
-            return ["pipx", "upgrade", "--force", "ductor"]
-        # `pipx runpip` upgrades inside the venv.  On Windows this is
-        # required because `pipx upgrade` tries to overwrite the global
-        # ductor.exe which the running process holds locked.
-        spec = f"ductor=={target_version}" if target_version else "ductor"
-        cmd = ["pipx", "runpip", "ductor", "install", "--upgrade", "--no-cache-dir"]
-        if force_reinstall:
-            cmd.append("--force-reinstall")
-        cmd.append(spec)
-        return cmd
-
     if mode == "uv":
-        spec = f"ductor=={target_version}" if target_version else "ductor"
         cmd = ["uv", "tool", "upgrade"]
         if force_reinstall:
             cmd.append("--reinstall")
-        cmd.append(spec)
+        cmd.append(f"ductor=={target_version}" if target_version else "ductor")
         return cmd
 
-    spec = f"ductor=={target_version}" if target_version else "ductor"
-    cmd = [sys.executable, "-m", "pip", "install", "--upgrade", "--no-cache-dir"]
+    # Upgrade installed integrations in the same resolver transaction. pipx
+    # runpip avoids replacing the active global executable on Windows.
+    from importlib.util import find_spec
+
+    from ductor_bot.infra.install import INTEGRATIONS
+
+    extras = [key for key, (module, _) in INTEGRATIONS.items() if find_spec(module) is not None]
+    spec = f"ductor[{','.join(extras)}]" if extras else "ductor"
+    if target_version:
+        spec += f"=={target_version}"
+    cmd = ["pipx", "runpip", "ductor"] if mode == "pipx" else [sys.executable, "-m", "pip"]
+    cmd.extend(["install", "--upgrade", "--upgrade-strategy", "eager", "--no-cache-dir"])
     if force_reinstall:
         cmd.append("--force-reinstall")
     cmd.append(spec)
@@ -153,21 +151,7 @@ async def _perform_upgrade_impl(
         target_version=normalized_target,
         force_reinstall=force_reinstall,
     )
-    ok, output = await _run_upgrade_command(cmd, env=env)
-    if ok:
-        return True, output
-
-    # Older pipx setups may not support/handle runpip as expected.
-    # Fall back to plain pipx upgrade so we keep behavior resilient.
-    # On Windows the fallback would hit the same PermissionError on the
-    # locked exe, so skip it there.
-    if mode == "pipx" and normalized_target is not None and sys.platform != "win32":
-        fallback_cmd = ["pipx", "upgrade", "--force", "ductor"]
-        fb_ok, fb_output = await _run_upgrade_command(fallback_cmd, env=env)
-        combined = "\n\n".join(part for part in (output.strip(), fb_output.strip()) if part)
-        return fb_ok, combined
-
-    return False, output
+    return await _run_upgrade_command(cmd, env=env)
 
 
 async def get_installed_version() -> str:
@@ -178,6 +162,7 @@ async def get_installed_version() -> str:
     """
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
+        "-I",
         "-c",
         "from importlib.metadata import version; print(version('ductor'))",
         stdout=asyncio.subprocess.PIPE,
@@ -237,7 +222,10 @@ async def perform_upgrade_pipeline(
     """
     outputs: list[str] = []
 
-    _ok, output = await _perform_upgrade_impl(target_version=None, force_reinstall=False)
+    target = _normalize_target_version(target_version)
+    if target and not _is_newer_version(target, current_version):
+        return False, current_version, "Choose a newer stable ductor release."
+    _ok, output = await _perform_upgrade_impl(target_version=target, force_reinstall=False)
     outputs.append(output)
 
     # Always verify version regardless of the command exit code.  On
@@ -245,7 +233,10 @@ async def perform_upgrade_pipeline(
     # package was upgraded successfully inside the venv.
     installed = await _wait_for_version_change(current_version)
     if installed != current_version:
-        return True, installed, _combine_outputs(outputs)
+        valid = _is_newer_version(installed, current_version) and (
+            not target or target == installed
+        )
+        return valid, installed, _combine_outputs(outputs)
 
     retry_target = await _resolve_retry_target(current_version, target_version)
     if retry_target is None:
@@ -259,7 +250,7 @@ async def perform_upgrade_pipeline(
 
     installed = await _wait_for_version_change(current_version)
     if installed != current_version:
-        return True, installed, _combine_outputs(outputs)
+        return installed == retry_target, installed, _combine_outputs(outputs)
 
     # Detect PyPI CDN propagation delay — the JSON API may announce a
     # version before the package index used by pip has it available.

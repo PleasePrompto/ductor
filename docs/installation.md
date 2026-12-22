@@ -11,6 +11,7 @@
      Note: since 2026-06-18 Gemini CLI no longer serves requests for individual
      Google accounts (free/Pro/Ultra) — it requires an API key or a Gemini Code
      Assist license. For the free individual tier, use Antigravity (`agy`) instead.
+   - Grok CLI: `npm install -g @xai-official/grok` and authenticate in `grok`.
 4. One of these messaging transports:
     - **Telegram**: Bot token from [@BotFather](https://t.me/BotFather) + user ID from [@userinfobot](https://t.me/userinfobot)
     - **Matrix**: install Matrix support first (`ductor install matrix` or `pip install \"ductor[matrix]\"`), then provide homeserver URL, user ID, and password/access token
@@ -145,6 +146,13 @@ Notes:
 - Container is reused between calls.
 - On Linux, ductor maps UID/GID to avoid root-owned files.
 - If Docker setup fails at startup, ductor logs warning and falls back to host execution.
+
+Grok sandbox behavior:
+
+- Enable `docker.mount_grok_home` to share credentials with the sandbox. This mounts the default `~/.grok` directory only when it exists before the container starts.
+- If `~/.grok` does not exist, create an empty directory before logging in inside the container; otherwise the login is lost when the container is recreated.
+- Custom `GROK_HOME` locations are unsupported, as with the other providers.
+- Running `grok update` inside the container is unsupported. The image owns the CLI version; run `ductor docker rebuild` to update it.
 
 Docker CLI shortcuts:
 
@@ -314,11 +322,17 @@ Then validate `docker.enabled` + image/container names in config.
 
 ## Upgrade and uninstall
 
-Upgrade:
+Back up your bot home (usually `~/.ductor`) privately before upgrading. Include hidden files and stop any other bots that share the same Python environment. Run `ductor upgrade` from the account that owns the installation. For a manually managed environment, stop the bot, run the matching command below, then restart it with its usual service manager.
 
-```bash
-pipx upgrade ductor
-```
+| Installation | Upgrade |
+| --- | --- |
+| pipx | `pipx upgrade ductor` |
+| uv tool | `uv tool upgrade ductor` |
+| pip in a virtual environment | `python -m pip install --upgrade --upgrade-strategy eager ductor` |
+
+For pip, include the extras you use, for example `'ductor[matrix,slack,api]'`. For a source checkout, pull the release and run `uv sync --locked --extra dev`. Rebuild a custom Docker image after reviewing its mounts and backing up any files kept only inside the container.
+
+The first startup adds missing configuration defaults and refreshes the managed tools. Sessions, personal tools and memory remain in the bot home. Check `/status` and resume a previous conversation. See [internal API authentication](../SECURITY.md) for custom scripts. If you need to roll back, stop the bot and restore the old environment and corresponding backup together in a separate directory. Keep the upgraded home until you have verified recovery.
 
 Uninstall:
 

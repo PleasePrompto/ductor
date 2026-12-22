@@ -2,6 +2,12 @@
 
 # -- Session management -------------------------------------------------------
 
+[account]
+current = "Akun Claude saat ini: {alias}. Pilih akun untuk permintaan bot utama berikutnya."
+selected = "Permintaan Claude berikutnya akan menggunakan {alias}."
+expired = "Pilihan kedaluwarsa. Buka kembali /account."
+failed = "Gagal beralih akun. Periksa profil dan status masuk di server."
+
 [session]
 model_unavailable = "Codex tidak dapat menggunakan {model} dengan akun ini. Pilih model lain melalui /model. Sesi Anda tetap tersimpan."
 error_header = "**Error Sesi**"
@@ -95,6 +101,7 @@ interrupted_body = "Sebuah tugas terputus saat restart.\n`{preview}`\nSilakan ki
 # -- Memory --------------------------------------------------------------------
 
 [memory]
+size_warning = "Ukuran MAINMEMORY.md mencapai {size} byte. Pertimbangkan untuk meringkas entri lama."
 header = "**Memori Utama**"
 empty = "Kosong. Agen akan membangun memori saat Anda berinteraksi."
 empty_tip = "*Tips: Minta agen Anda untuk \"mengingat\" sesuatu untuk memulai.*"

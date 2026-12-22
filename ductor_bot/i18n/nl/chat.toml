@@ -3,6 +3,12 @@
 
 # -- Sessiebeheer -----------------------------------------------------------------
 
+[account]
+current = "Huidig Claude-account: {alias}. Kies een account voor toekomstige verzoeken van de hoofdbot."
+selected = "Nieuwe Claude-verzoeken gebruiken {alias}."
+expired = "Selectie verlopen. Open /account opnieuw."
+failed = "Wisselen mislukt. Controleer het profiel en de aanmelding op de server."
+
 [session]
 model_unavailable = "Codex kan {model} niet gebruiken met dit account. Kies een ander model met /model. Je sessie blijft bewaard."
 error_header = "**Sessiefout**"
@@ -96,6 +102,7 @@ interrupted_body = "Een taak werd onderbroken tijdens de herstart.\n`{preview}`\
 # -- Geheugen ----------------------------------------------------------------------
 
 [memory]
+size_warning = "MAINMEMORY.md is {size} bytes groot. Overweeg oudere notities in te korten."
 header = "**Hoofdgeheugen**"
 empty = "Leeg. De agent bouwt zijn geheugen op terwijl jullie samenwerken."
 empty_tip = "*Tip: Vraag je agent om iets te \"onthouden\" om te beginnen.*"

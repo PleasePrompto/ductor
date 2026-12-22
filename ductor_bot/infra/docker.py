@@ -198,9 +198,9 @@ class DockerManager:
                     extras_msg = f"\n  Installing extras: {', '.join(names)}"
             self._status(
                 f"[bold cyan]Building sandbox image '{image}'...[/bold cyan]\n"
-                "[dim]  Downloading Debian bookworm + Node.js 22 base image\n"
+                "[dim]  Downloading Debian bookworm + Node.js 26 base image\n"
                 "  Installing Python, build tools, Git\n"
-                f"  Installing Claude, Codex, and Gemini CLIs{extras_msg}\n"
+                f"  Installing Claude, Codex, Gemini, and Grok CLIs{extras_msg}\n"
                 "  This may take a few minutes on first run...[/dim]"
             )
             if not await self._build_image(image):
@@ -319,6 +319,40 @@ class DockerManager:
     async def _remove_container(self, name: str) -> None:
         await self._exec("docker", "rm", "-f", name)
 
+    def _provider_mount_flags(self) -> list[str]:
+        """Only mount existing provider homes and explicitly enabled caches."""
+        cmd: list[str] = []
+        home = Path.home()
+        container_home = "/home/node"
+        auth_dirs: list[tuple[Path, str, str]] = [
+            (home / ".claude", f"{container_home}/.claude", "rw"),
+            (home / ".codex", f"{container_home}/.codex", "rw"),
+            (home / ".gemini", f"{container_home}/.gemini", "rw"),
+        ]
+        if self._config.mount_grok_home:
+            auth_dirs.append((home / ".grok", f"{container_home}/.grok", "rw"))
+
+        # Optional: mount host cache dir for browser profiles & binaries.
+        # Disabled by default -- exposes host cache to the sandbox.
+        if self._config.mount_host_cache:
+            host_cache = _host_cache_dir()
+            if host_cache and host_cache.is_dir():
+                auth_dirs.append(
+                    (host_cache, f"{container_home}/.cache", "rw"),
+                )
+
+        for auth_dir, target, mode in auth_dirs:
+            if auth_dir.is_dir():
+                cmd += ["-v", f"{auth_dir}:{target}:{mode}"]
+
+        # Auth config files at the home root (e.g. ~/.claude.json).
+        for auth_file, target in [
+            (home / ".claude.json", f"{container_home}/.claude.json"),
+        ]:
+            if auth_file.is_file():
+                cmd += ["-v", f"{auth_file}:{target}:rw"]
+        return cmd
+
     async def _start_container(self, name: str, image: str) -> bool:
         # Always mount the root ductor home, even when called from a sub-agent.
         # Sub-agent homes live at <root>/agents/<name>/; the container must see
@@ -362,34 +396,7 @@ class DockerManager:
             # container.
             cmd += ["-e", "HOME=/home/node"]
 
-        # Auth directories -- mount only if they exist on the host.
-        home = Path.home()
-        container_home = "/home/node"
-        auth_dirs: list[tuple[Path, str, str]] = [
-            (home / ".claude", f"{container_home}/.claude", "rw"),
-            (home / ".codex", f"{container_home}/.codex", "rw"),
-            (home / ".gemini", f"{container_home}/.gemini", "rw"),
-        ]
-
-        # Optional: mount host cache dir for browser profiles & binaries.
-        # Disabled by default -- exposes host cache to the sandbox.
-        if self._config.mount_host_cache:
-            host_cache = _host_cache_dir()
-            if host_cache and host_cache.is_dir():
-                auth_dirs.append(
-                    (host_cache, f"{container_home}/.cache", "rw"),
-                )
-
-        for auth_dir, target, mode in auth_dirs:
-            if auth_dir.is_dir():
-                cmd += ["-v", f"{auth_dir}:{target}:{mode}"]
-
-        # Auth config files at the home root (e.g. ~/.claude.json).
-        for auth_file, target in [
-            (home / ".claude.json", f"{container_home}/.claude.json"),
-        ]:
-            if auth_file.is_file():
-                cmd += ["-v", f"{auth_file}:{target}:rw"]
+        cmd.extend(self._provider_mount_flags())
 
         # User-defined project mounts.
         cmd += _build_user_mount_flags(self._config.mounts)

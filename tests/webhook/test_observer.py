@@ -451,3 +451,32 @@ class TestSafetyBoundary:
         assert _SAFETY_START in safe
         assert _SAFETY_END in safe
         assert "Hello World" in safe
+
+
+@pytest.mark.parametrize("target", ["invalid", "mx:42", "tg:43", "tg:42:0", "tg:-9:4", "tg:0"])
+async def test_webhook_unapproved_target_is_not_executed(tmp_path: Path, target: str) -> None:
+    paths = _make_paths(tmp_path)
+    manager = _make_manager(paths)
+    manager.add_hook(_make_hook(mode="cron_task", session_target=target))
+    observer = _make_observer(paths, manager, allowed_user_ids=[42])
+    receiver = AsyncMock()
+    observer.set_result_handler(receiver)
+    result = await observer._dispatch("test-hook", {})
+    assert result.status == "error:invalid_session_target"
+    receiver.assert_not_awaited()
+
+
+async def test_webhook_topic_is_loaded_from_hook_and_never_payload(tmp_path: Path) -> None:
+    paths = _make_paths(tmp_path)
+    manager = _make_manager(paths)
+    manager.add_hook(_make_hook(mode="cron_task", session_target="tg:-9:4"))
+    manager.reload()
+    observer = _make_observer(paths, manager, allowed_group_ids=[-9])
+    receiver = AsyncMock()
+    observer.set_result_handler(receiver)
+    outcome = WebhookResult("test-hook", "Test Hook", "cron_task", "news", "success")
+    with patch.object(observer, "_dispatch_cron_task", AsyncMock(return_value=outcome)):
+        result = await observer._dispatch("test-hook", {"session_target": "tg:-9:77"})
+    assert result.target
+    assert result.target.storage_key == "tg:-9:4"
+    receiver.assert_awaited_once_with(result)

@@ -25,6 +25,9 @@
     "telegram_operator_ids": [],
     "file_management_enabled": false,
     "file_git_projects": [],
+    "_comment_claude_accounts": "Optional alias to private Claude profile directory mapping. Set claude_account to the active alias. Requires Telegram operator mode.",
+    "claude_accounts": {},
+    "claude_account": "",
     "_comment_project_roots": "Per-topic working dirs. Key: topic name, '<chat_id>:<topic_id>', or '<topic_id>'; value: directory path (~ expanded). Example: {\"my-project\": \"~/code/my-project\"}. Ignored in Docker mode and for named sessions.",
     "project_roots": {},
     "gemini_api_key": "null",
@@ -71,6 +74,7 @@
         "container_name": "ductor-sandbox",
         "auto_build": true,
         "mount_host_cache": false,
+        "mount_grok_home": false,
         "mounts": ["/home/you/projects"],
         "published_ports": [],
         "extras": ["ffmpeg", "pandoc", "matplotlib", "pandas"]
@@ -94,6 +98,10 @@
                 "quiet_end": 7
             }
         ]
+    },
+    "memory_guard": {
+        "warn_bytes": 65536,
+        "max_inject_bytes": 0
     },
     "cleanup": {
         "enabled": true,
@@ -146,7 +154,9 @@
         "max_parallel": 5,
         "timeout_seconds": 3600.0,
         "finished_retention_hours": 168,
-        "finished_keep_last": 100
+        "finished_keep_last": 100,
+        "progress_updates": false,
+        "progress_interval_seconds": 30
     },
     "cron_delivery_retry": {
         "enabled": false,

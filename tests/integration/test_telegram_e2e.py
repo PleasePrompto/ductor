@@ -185,7 +185,7 @@ class TelegramAPI:
 @pytest.fixture(autouse=True)
 def provider(monkeypatch):
     for module in ("cli.auth", "orchestrator.commands", "orchestrator.selectors.model_selector"):
-        monkeypatch.setattr(f"ductor_bot.{module}.check_all_auth", lambda: _AUTH)
+        monkeypatch.setattr(f"ductor_bot.{module}.check_all_auth", lambda *_args: _AUTH)
     monkeypatch.setattr("ductor_bot.cli.claude_provider.which", lambda _: "fake-claude")
 
     async def spawn(binary, *args, **_kwargs):

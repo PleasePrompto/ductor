@@ -211,3 +211,17 @@ Shared queue key behavior:
 - refresh
 - per-job enable/disable
 - bulk all-on/all-off
+
+### Discussing delivered reports
+
+Set `inject_into_session: true` on a targeted job or pass
+`--inject-into-session` to `cron_add.py` or `cron_edit.py`. Turn it off with
+`cron_edit.py <job-id> --no-inject-into-session`. The default is off.
+
+After successful delivery, the next normal message in that agent, transport,
+chat and topic receives the latest report as quoted, untrusted context. No
+additional model call is made. Failed, silent, broadcast and acknowledgement-only
+results do not enter the conversation. The in-memory copy expires after 24 hours,
+a session reset or restart. Ductor retains up to 128 targets per agent and
+8,000 characters per report, filtering common credentials and local paths.
+Heartbeat alerts already run inside the target session.

@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from ductor_bot.session.key import SessionKey
+
 _TEMPLATE_RE = re.compile(r"\{\{(\w+)\}\}")
 
 
@@ -47,6 +49,7 @@ class WebhookEntry:
 
     # Optional dependency for sequential execution
     dependency: str | None = None
+    session_target: str = ""
 
     def __post_init__(self) -> None:
         if not self.created_at:
@@ -81,6 +84,7 @@ class WebhookEntry:
             "quiet_start": self.quiet_start,
             "quiet_end": self.quiet_end,
             "dependency": self.dependency,
+            "session_target": self.session_target,
         }
 
     @classmethod
@@ -113,6 +117,7 @@ class WebhookEntry:
             quiet_start=data.get("quiet_start"),
             quiet_end=data.get("quiet_end"),
             dependency=data.get("dependency"),
+            session_target=data.get("session_target", ""),
         )
 
 
@@ -125,6 +130,7 @@ class WebhookResult:
     mode: str
     result_text: str
     status: str  # "success" | "error:..."
+    target: SessionKey | None = None
 
 
 def render_template(template: str, payload: dict[str, Any]) -> str:

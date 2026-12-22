@@ -38,6 +38,7 @@ class _FakeBackgroundResult:
 
 @dataclass
 class _FakeWebhookResult:
+    target: None = None
     hook_id: str = "wh1"
     hook_title: str = "Deploy"
     result_text: str = "deployed"

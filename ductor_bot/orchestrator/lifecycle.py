@@ -77,7 +77,7 @@ async def create_orchestrator(
 
     from ductor_bot.cli.auth import AuthStatus, check_all_auth
 
-    auth_results = await asyncio.to_thread(check_all_auth)
+    auth_results = await asyncio.to_thread(check_all_auth, config.claude_account_dir)
     orch._providers.apply_auth_results(
         auth_results,
         auth_status_enum=AuthStatus,

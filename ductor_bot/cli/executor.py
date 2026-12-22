@@ -14,6 +14,7 @@ import os
 from collections.abc import AsyncGenerator, Callable, Mapping
 from dataclasses import dataclass
 
+from ductor_bot.claude_accounts import claude_account_env
 from ductor_bot.cli.base import (
     _IS_WINDOWS,
     CLIConfig,
@@ -54,6 +55,8 @@ def build_subprocess_env(
         env["DUCTOR_VIDEO_TRANSCRIBE_COMMAND"] = config.video_transcribe_command
     env["DUCTOR_HOME"] = str(config.ductor_home)
     env["DUCTOR_SHARED_MEMORY_PATH"] = str(config.main_home / "SHAREDMEMORY.md")
+    if config.provider == "claude" and config.claude_account_dir is not None:
+        return claude_account_env(env, config.claude_account_dir)
     return env
 
 

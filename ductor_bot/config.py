@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
+from ductor_bot.claude_accounts import private_account_dir
 from ductor_bot.files.managed_git import GitProject
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,7 @@ class DockerConfig(BaseModel):
     container_name: str = "ductor-sandbox"
     auto_build: bool = True
     mount_host_cache: bool = False
+    mount_grok_home: bool = False
     mounts: list[str] = Field(default_factory=list)
     published_ports: list[str] = Field(default_factory=list)
     extras: list[str] = Field(default_factory=list)
@@ -157,6 +160,13 @@ class CleanupConfig(BaseModel):
         super().__init__(**data)
 
 
+class MemoryGuardConfig(BaseModel):
+    """Independent byte limits for memory on fresh sessions. Zero disables a limit."""
+
+    warn_bytes: int = Field(default=64 * 1024, ge=0)
+    max_inject_bytes: int = Field(default=0, ge=0)
+
+
 class MemoryFlushConfig(BaseModel):
     """Settings for the pre-compaction silent memory flush (#77)."""
 
@@ -244,6 +254,8 @@ class TasksConfig(BaseModel):
     timeout_seconds: float = 3600.0
     finished_retention_hours: int = 168
     finished_keep_last: int = 100
+    progress_updates: bool = False
+    progress_interval_seconds: int = Field(default=30, ge=10, le=3600)
 
 
 class CronDeliveryRetryConfig(BaseModel):
@@ -453,6 +465,7 @@ class AgentConfig(BaseModel):
     docker: DockerConfig = Field(default_factory=DockerConfig)
     heartbeat: HeartbeatConfig = Field(default_factory=HeartbeatConfig)
     cleanup: CleanupConfig = Field(default_factory=CleanupConfig)
+    memory_guard: MemoryGuardConfig = Field(default_factory=MemoryGuardConfig)
     memory_flush: MemoryFlushConfig = Field(default_factory=MemoryFlushConfig)
     memory_reflection: MemoryReflectionConfig = Field(default_factory=MemoryReflectionConfig)
     memory_compaction: MemoryCompactionConfig = Field(default_factory=MemoryCompactionConfig)
@@ -482,6 +495,8 @@ class AgentConfig(BaseModel):
     telegram_operator_ids: list[StrictInt] = Field(default_factory=list)
     file_management_enabled: bool = False
     file_git_projects: list[GitProject] = Field(default_factory=list)
+    claude_accounts: dict[str, str] = Field(default_factory=dict)
+    claude_account: str = ""
     allowed_group_ids: list[int] = Field(default_factory=list)
     allowed_channel_ids: list[int] = Field(default_factory=list)
     matrix: MatrixConfig = Field(default_factory=MatrixConfig)
@@ -537,6 +552,25 @@ class AgentConfig(BaseModel):
             self.transport = self.transports[0]
         return self
 
+    @field_validator("claude_accounts")
+    @classmethod
+    def _validate_claude_accounts(cls, values: dict[str, str]) -> dict[str, str]:
+        accounts: dict[str, str] = {}
+        for alias, value in values.items():
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,29}", alias):
+                msg = "Use a short alphanumeric Claude account alias (up to 30 characters)"
+                raise ValueError(msg)
+            accounts[alias] = private_account_dir(value)
+        if len(set(accounts.values())) != len(accounts):
+            msg = "Each Claude account requires a separate profile directory"
+            raise ValueError(msg)
+        return accounts
+
+    @property
+    def claude_account_dir(self) -> str | None:
+        """Selected profile, or the CLI default when account switching is disabled."""
+        return self.claude_accounts[self.claude_account] if self.claude_accounts else None
+
     @model_validator(mode="after")
     def _validate_git_projects(self) -> AgentConfig:
         if self.file_git_projects and not self.file_management_enabled:
@@ -554,7 +588,12 @@ class AgentConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_operator_mode(self) -> AgentConfig:
-        if not (self.file_management_enabled or self.telegram_operator_ids):
+        if (self.claude_account or self.claude_accounts) and (
+            self.claude_account not in self.claude_accounts or self.docker.enabled
+        ):
+            msg = "Claude profiles require a configured claude_account and host execution"
+            raise ValueError(msg)
+        if not (self.claude_accounts or self.file_management_enabled or self.telegram_operator_ids):
             return self
         if not self.telegram_operator_ids or any(uid <= 0 for uid in self.telegram_operator_ids):
             msg = "Host management requires explicit positive telegram_operator_ids"

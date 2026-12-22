@@ -30,7 +30,6 @@ stopping_docker = "[dim]Arrêt du conteneur Docker '{name}'...[/dim]"
 docker_stopped = "[green]Conteneur Docker arrêté.[/green]"
 stopping_bot = "[dim]Arrêt du bot (pid={pid})...[/dim]"
 bot_stopped = "[green]Bot arrêté.[/green]"
-killed_extra = "[dim]{count} processus ductor restant(s) terminé(s).[/dim]"
 no_instance = "[dim]Aucune instance de bot en cours trouvée.[/dim]"
 
 [lifecycle.uninstall]
