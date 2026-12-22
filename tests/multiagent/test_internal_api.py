@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import os
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -28,10 +32,54 @@ async def client(api: InternalAgentAPI) -> TestClient:
     from aiohttp.test_utils import TestServer
 
     server = TestServer(api._app)
-    c = TestClient(server)
+    c = TestClient(server, headers={"Authorization": f"Bearer {api.token}"})
     await c.start_server()
     yield c
     await c.close()
+
+
+@pytest.mark.parametrize("docker_mode", [True, False])
+async def test_auth_required_before_any_dispatch(docker_mode: bool) -> None:
+    from aiohttp.test_utils import TestServer
+
+    api = InternalAgentAPI(port=0, docker_mode=docker_mode)
+    async with TestClient(TestServer(api._app)) as client:
+        for path in ("/interagent/health", "/tasks/list"):
+            assert (await client.get(path)).status == 401
+        headers = {"Authorization": f"Bearer {InternalAgentAPI().token}"}
+        assert (await client.post("/tasks/create", headers=headers)).status == 401
+        assert (await client.post("/interagent/send", headers=headers)).status == 401
+
+
+async def test_token_lifetime_and_installed_tool_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unused_tcp_port: int
+) -> None:
+    from ductor_bot._home_defaults.workspace.tools.task_tools._shared import get_api_url, get_json
+    from ductor_bot.cli_commands.agents import fetch_live_health
+    from ductor_bot.config import AgentConfig
+    from ductor_bot.multiagent.supervisor import AgentSupervisor
+
+    monkeypatch.setenv("DUCTOR_HOME", str(tmp_path))
+    monkeypatch.setenv("DUCTOR_INTERAGENT_PORT", str(unused_tcp_port))
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    supervisor = AgentSupervisor(AgentConfig(ductor_home=str(tmp_path)))
+    paths = supervisor._main_paths
+    api = InternalAgentAPI(port=unused_tcp_port)
+    api.set_health_ref({"main": AgentHealth(name="main")})
+    await supervisor._start_api(api)
+    try:
+        if os.name == "posix":
+            assert paths.internal_token_path.stat().st_mode & 0o077 == 0
+        paths.config_path.write_text(json.dumps({"interagent_port": unused_tcp_port}))
+        assert "main" in await asyncio.to_thread(fetch_live_health)
+        monkeypatch.setenv("DUCTOR_HOME", str(tmp_path / "agents" / "sub"))
+        result = await asyncio.to_thread(get_json, get_api_url("/interagent/health"))
+        assert "main" in result["agents"]
+        with pytest.raises(SystemExit, match="Invalid internal API host"):
+            get_json("http://example.invalid/interagent/health")
+    finally:
+        await supervisor._stop_api(api)
+    assert not paths.internal_token_path.exists()
 
 
 class TestHandleSend:

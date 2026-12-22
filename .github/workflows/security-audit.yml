@@ -1,38 +1,103 @@
-name: Security audit
-
-# Supply-chain gate for community PRs: ductor runs provider CLIs with full host
-# access, so a merged malicious change reaches every installation. Two cheap,
-# automatic checks per PR — before a human reviews.
+name: Bot checks
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main, 'integration/ductor-*']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  code-scan:
-    name: Malicious-pattern scan
+  security:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - name: Scan added code for high-signal patterns
-        # base_ref is empty on workflow_dispatch/push; fall back to main so a
-        # manual run diffs HEAD against main instead of an invalid ref.
+      - name: Scan changes with the base revision's scanner
         env:
-          BASE_REF: ${{ github.base_ref || 'main' }}
-        run: .github/scripts/malice-scan.sh "origin/$BASE_REF"
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ || "$GITHUB_REF" == refs/tags/* ]]; then BASE=origin/main; fi
+          git rev-parse --verify "$BASE^{commit}"
+          git show "$BASE:.github/scripts/malice-scan.sh" > "$RUNNER_TEMP/scan.sh"
+          bash "$RUNNER_TEMP/scan.sh" "$BASE"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: false
+      - name: Audit locked packages and guard the unused Pillow ImageMath path
+        run: |
+          if git grep -n ImageMath -- 'ductor_bot/*.py'; then exit 1; fi
+          uv audit --locked --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
 
-  dependency-audit:
-    name: Dependency vulnerability audit
-    runs-on: ubuntu-latest
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ['3.11', '3.12', '3.13', '3.14', '3.15']
+        include:
+          - os: macos-latest
+            python: '3.13'
+          - os: windows-latest
+            python: '3.13'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - name: Export locked dependencies
-        run: uv export --format requirements-txt --all-extras --no-emit-project --no-hashes > requirements-audit.txt
-      - name: Audit locked dependencies
-        run: uvx pip-audit -r requirements-audit.txt
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: false
+      - run: uv sync --locked --extra dev --python "${{ matrix.python }}"
+      - name: Formatting, lint, types and translations
+        if: runner.os == 'Linux' && matrix.python == '3.13'
+        run: |
+          uv run --no-sync ruff format --check .
+          uv run --no-sync ruff check .
+          uv run --no-sync mypy ductor_bot
+          uv run --no-sync python -m ductor_bot.i18n.check
+      - name: Telegram Bot API simulation
+        run: uv run --no-sync pytest -q tests/integration/test_telegram_e2e.py
+      - name: Full regression suite
+        if: runner.os == 'Linux'
+        run: uv run --no-sync pytest -q --ignore=tests/integration/test_telegram_e2e.py
+      - name: Desktop platform smoke tests
+        if: runner.os != 'Linux'
+        run: uv run --no-sync pytest -q tests/infra/test_updater.py tests/messenger/telegram/test_welcome.py
+
+  distribution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: false
+      - name: Build from source and check version
+        run: |
+          version=$(uv version --short)
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+            git fetch --no-tags https://github.com/"$GITHUB_REPOSITORY".git refs/heads/main
+            test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
+          fi
+          uv build --python 3.13
+          bash .github/scripts/check-upgrade.sh "$version"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error

@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from ductor_bot.background import BackgroundObserver, BackgroundResult
 
@@ -43,6 +43,12 @@ from ductor_bot.workspace.paths import DuctorPaths
 from ductor_bot.workspace.skill_sync import watch_skill_sync
 
 logger = logging.getLogger(__name__)
+
+
+class _CronRoute(NamedTuple):
+    chat_id: int = 0
+    topic_id: int | None = None
+    transport: str = "tg"
 
 
 class ObserverManager:
@@ -248,7 +254,7 @@ class ObserverManager:
                 status: str,
                 *routing: *tuple[int, int | None, str],
             ) -> tuple[bool, str]:
-                chat_id, topic_id, transport = routing or (0, None, "tg")
+                chat_id, topic_id, transport = _CronRoute(*routing)
                 env = from_cron_result(
                     title,
                     result,

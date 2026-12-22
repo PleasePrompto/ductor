@@ -28,6 +28,9 @@ def validate_file_path(
 
     resolved = Path(raw).resolve()
 
+    if resolved.name.casefold() == "internal.token":
+        raise PathValidationError("Internal API credentials cannot be shared")
+
     for root in allowed_roots:
         resolved_root = root.resolve()
         if resolved.is_relative_to(resolved_root):

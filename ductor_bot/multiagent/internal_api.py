@@ -2,7 +2,7 @@
 
 CLI subprocesses (claude, codex, gemini, agy) run as separate OS processes and
 cannot access in-memory objects directly. This lightweight aiohttp server
-exposes endpoints on localhost only, so tool scripts like ``ask_agent.py``,
+requires a per-start credential on every route, so tool scripts like ``ask_agent.py``,
 ``ask_agent_async.py``, ``create_task.py``, and ``ask_parent.py`` can
 communicate with the bus and task hub.
 
@@ -13,6 +13,8 @@ The server also starts in **task-only mode** (no multi-agent bus) when
 from __future__ import annotations
 
 import logging
+import secrets
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
@@ -68,7 +70,8 @@ class InternalAgentAPI:
         self._bind_host = _BIND_ALL_HOST if docker_mode else "127.0.0.1"
         self._health_ref: dict[str, AgentHealth] | None = None
         self._task_hub: TaskHub | None = None
-        self._app = web.Application()
+        self.token = secrets.token_urlsafe(32)
+        self._app = web.Application(middlewares=[self._authenticate])
 
         # Inter-agent routes (only when bus is available)
         if bus is not None:
@@ -86,6 +89,19 @@ class InternalAgentAPI:
         self._app.router.add_post("/tasks/delete", self._handle_task_delete)
 
         self._runner: web.AppRunner | None = None
+
+    @web.middleware
+    async def _authenticate(
+        self,
+        request: web.Request,
+        handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
+    ) -> web.StreamResponse:
+        values = request.headers.getall("Authorization", [])
+        if len(values) != 1 or not secrets.compare_digest(
+            values[0].encode("utf-8", "replace"), f"Bearer {self.token}".encode()
+        ):
+            raise web.HTTPUnauthorized(headers={"WWW-Authenticate": "Bearer"})
+        return await handler(request)
 
     def set_health_ref(self, health: dict[str, AgentHealth]) -> None:
         """Set reference to supervisor health dict for the /health endpoint."""

@@ -71,7 +71,7 @@ def load_agents_registry(paths: DuctorPaths) -> list[dict[str, object]]:
 
 def fetch_live_health() -> dict[str, dict[str, object]]:
     """Query the internal API for live agent health. Returns empty dict on failure."""
-    import urllib.request
+    from http.client import HTTPConnection, HTTPException
 
     from ductor_bot.multiagent.internal_api import _DEFAULT_PORT
 
@@ -86,15 +86,22 @@ def fetch_live_health() -> dict[str, dict[str, object]]:
             pass
 
     try:
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/interagent/health")
-        opener = urllib.request.build_opener()
-        with opener.open(req, timeout=2) as resp:
-            data = json.loads(resp.read())
-    except Exception:
+        token = paths.internal_token_path.read_text(encoding="utf-8").strip()
+        connection = HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            connection.request(
+                "GET", "/interagent/health", headers={"Authorization": f"Bearer {token}"}
+            )
+            with connection.getresponse() as resp:
+                if resp.status != 200:
+                    return {}
+                data = json.loads(resp.read())
+        finally:
+            connection.close()
+    except (OSError, HTTPException, ValueError, OverflowError):
         return {}
-    else:
-        result: dict[str, dict[str, object]] = data.get("agents", {})
-        return result
+    result: dict[str, dict[str, object]] = data.get("agents", {})
+    return result
 
 
 def print_agents_status(agents: list[dict[str, object]], *, bot_running: bool = False) -> None:
