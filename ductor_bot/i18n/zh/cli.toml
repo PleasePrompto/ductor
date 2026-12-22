@@ -30,7 +30,6 @@ stopping_docker = "[dim]正在停止 Docker 容器 '{name}'...[/dim]"
 docker_stopped = "[green]Docker 容器已停止。[/green]"
 stopping_bot = "[dim]正在停止机器人（pid={pid}）...[/dim]"
 bot_stopped = "[green]机器人已停止。[/green]"
-killed_extra = "[dim]已结束 {count} 个残留的 ductor 进程。[/dim]"
 no_instance = "[dim]未找到正在运行的机器人实例。[/dim]"
 
 [lifecycle.uninstall]

@@ -71,6 +71,13 @@ class TestUpgradeSentinel:
 class TestPerformUpgradePipeline:
     """Test upgrade pipeline behavior (verification + retry)."""
 
+    def test_pipx_keeps_extras_and_target_in_one_transaction(self) -> None:
+        with patch("importlib.util.find_spec", side_effect=lambda name: name == "nacl" or None):
+            cmd = _build_upgrade_command(mode="pipx", target_version="2.0.0", force_reinstall=False)
+        assert cmd[:3] == ["pipx", "runpip", "ductor"]
+        assert cmd[-1] == "ductor[api]==2.0.0"
+        assert "eager" in cmd
+
     def test_build_uv_upgrade_command(self) -> None:
         cmd = _build_upgrade_command(
             mode="uv",
@@ -127,11 +134,32 @@ class TestPerformUpgradePipeline:
         assert version == "2.0.0"
         assert "first-pass" in output
         assert "retry-pass" in output
+        assert mock_upgrade.call_args_list[0].kwargs["target_version"] == "2.0.0"
         assert mock_upgrade.call_count == 2
         assert mock_upgrade.call_args_list[1].kwargs == {
             "target_version": "2.0.0",
             "force_reinstall": True,
         }
+
+    async def test_rejects_downgrade_and_invalid_target_before_invoking_installer(self) -> None:
+        with patch("ductor_bot.infra.updater._perform_upgrade_impl", new_callable=AsyncMock) as run:
+            for target in ("1.0.0", "0.19.1", "1.0.1 --extra-index-url", "2.0.0+fork"):
+                changed, installed, _ = await perform_upgrade_pipeline(
+                    current_version="1.0.0", target_version=target
+                )
+                assert not changed
+                assert installed == "1.0.0"
+            run.assert_not_called()
+
+    async def test_unexpected_installed_version_cannot_trigger_restart(self) -> None:
+        with (
+            patch("ductor_bot.infra.updater._perform_upgrade_impl", return_value=(True, "ok")),
+            patch("ductor_bot.infra.updater._wait_for_version_change", return_value="0.0.0"),
+        ):
+            changed, _, _ = await perform_upgrade_pipeline(
+                current_version="1.0.0", target_version="2.0.0"
+            )
+        assert not changed
 
     async def test_returns_unchanged_when_no_retry_target(self) -> None:
         with (

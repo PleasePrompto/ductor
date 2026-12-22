@@ -314,11 +314,17 @@ Then validate `docker.enabled` + image/container names in config.
 
 ## Upgrade and uninstall
 
-Upgrade:
+Back up your bot home (usually `~/.ductor`) privately before upgrading. Include hidden files and stop any other bots that share the same Python environment. Run `ductor upgrade` from the account that owns the installation. For a manually managed environment, stop the bot, run the matching command below, then restart it with its usual service manager.
 
-```bash
-pipx upgrade ductor
-```
+| Installation | Upgrade |
+| --- | --- |
+| pipx | `pipx upgrade ductor` |
+| uv tool | `uv tool upgrade ductor` |
+| pip in a virtual environment | `python -m pip install --upgrade --upgrade-strategy eager ductor` |
+
+For pip, include the extras you use, for example `'ductor[matrix,slack,api]'`. For a source checkout, pull the release and run `uv sync --locked --extra dev`. Rebuild a custom Docker image after reviewing its mounts and backing up any files kept only inside the container.
+
+The first startup adds missing configuration defaults and refreshes the managed tools. Sessions, personal tools and memory remain in the bot home. Check `/status` and resume a previous conversation. See [internal API authentication](../SECURITY.md) for custom scripts. If you need to roll back, stop the bot and restore the old environment and corresponding backup together in a separate directory. Keep the upgraded home until you have verified recovery.
 
 Uninstall:
 

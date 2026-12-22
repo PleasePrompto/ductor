@@ -443,6 +443,24 @@ class TestStopBot:
 
 
 class TestUpgradeCli:
+    @pytest.mark.parametrize("changed", [True, False])
+    def test_upgrade_restores_managed_service(self, changed: bool) -> None:
+        from ductor_bot.cli_commands.lifecycle import upgrade
+
+        with (
+            patch("ductor_bot.infra.install.detect_install_mode", return_value="pipx"),
+            patch(f"{_LIFECYCLE}.stop_bot", return_value="service"),
+            patch("ductor_bot.infra.service.start_service") as start,
+            patch(
+                "ductor_bot.infra.updater.perform_upgrade_pipeline",
+                return_value=(changed, "1.0.0", ""),
+            ),
+            patch(f"{_LIFECYCLE}._re_exec_bot") as spawn,
+        ):
+            upgrade()
+        start.assert_called_once()
+        spawn.assert_not_called()
+
     def test_upgrade_with_pipx(self, tmp_path: Path) -> None:
         from ductor_bot.cli_commands.lifecycle import upgrade
 

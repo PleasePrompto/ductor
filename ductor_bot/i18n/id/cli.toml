@@ -30,7 +30,6 @@ stopping_docker = "[dim]Menghentikan kontainer Docker '{name}'...[/dim]"
 docker_stopped = "[green]Kontainer Docker dihentikan.[/green]"
 stopping_bot = "[dim]Menghentikan bot (pid={pid})...[/dim]"
 bot_stopped = "[green]Bot dihentikan.[/green]"
-killed_extra = "[dim]Mematikan {count} proses ductor yang tersisa.[/dim]"
 no_instance = "[dim]Tidak ada instance bot yang berjalan.[/dim]"
 
 [lifecycle.uninstall]
