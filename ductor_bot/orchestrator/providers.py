@@ -166,7 +166,9 @@ class ProviderManager:
     def resolve_runtime_target(self, requested_model: str | None = None) -> tuple[str, str]:
         """Resolve requested model to the effective ``(model, provider)`` pair."""
         model_name = requested_model or self._config.model
-        return model_name, self._models.provider_for(model_name)
+        return model_name, self._models.resolve_provider(
+            model_name, default_model=self._config.model, provider=self._config.provider
+        )
 
     def is_known_model(self, candidate: str) -> bool:
         """Return True if *candidate* is a recognized model ID for any provider."""

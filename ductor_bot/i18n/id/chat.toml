@@ -3,6 +3,7 @@
 # -- Session management -------------------------------------------------------
 
 [session]
+model_unavailable = "Codex tidak dapat menggunakan {model} dengan akun ini. Pilih model lain melalui /model. Sesi Anda tetap tersimpan."
 error_header = "**Error Sesi**"
 error_body = """\
 [{model}] Terjadi kesalahan.

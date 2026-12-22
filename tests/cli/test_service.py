@@ -331,3 +331,12 @@ def test_make_cli_no_override_leaves_append_prompt_untouched() -> None:
 def test_docker_enabled_property() -> None:
     assert _make_service().docker_enabled is False
     assert _make_service(docker_container="ductor-sandbox").docker_enabled is True
+
+
+def test_explicit_config_precedes_model_inference() -> None:
+    svc = _make_service(provider="codex", default_model="sonnet")
+    assert svc.resolve_provider(AgentRequest(prompt="hi", chat_id=1)) == ("codex", "sonnet")
+    explicit = AgentRequest(
+        prompt="hi", chat_id=1, provider_override="claude", model_override="sonnet"
+    )
+    assert svc.resolve_provider(explicit) == ("claude", "sonnet")

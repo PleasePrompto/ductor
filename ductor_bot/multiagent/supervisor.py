@@ -8,6 +8,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from ductor_bot.cli._log_redact import redact_error_text
 from ductor_bot.cli.process_registry import ProcessRegistry
 from ductor_bot.config import AgentConfig, update_config_file_async
 from ductor_bot.infra.file_watcher import FileWatcher
@@ -285,14 +286,12 @@ class AgentSupervisor:
         whole service. Sub-agents retry any crash up to ``_MAX_RESTART_RETRIES``
         times.
         """
-        error_msg = f"{type(exc).__name__}: {exc}"
+        error_msg = redact_error_text(f"{type(exc).__name__}: {exc}")
         health.mark_crashed(error_msg)
 
         if name == "main":
             if not _is_transient(exc):
-                logger.exception(
-                    "Main agent crashed (fatal), terminating supervisor: %s", error_msg
-                )
+                logger.error("Main agent crashed (fatal), terminating supervisor: %s", error_msg)
                 self._main_ready.set()  # unblock sub-agent startup if still waiting
                 self._main_done.set()
                 return stack, retry_count, True
@@ -307,7 +306,7 @@ class AgentSupervisor:
             )
             return stack, retry_count, False
 
-        logger.exception(
+        logger.error(
             "Agent '%s' crashed (attempt %d/%d): %s",
             name,
             retry_count,
@@ -316,7 +315,7 @@ class AgentSupervisor:
         )
 
         if retry_count > _MAX_RESTART_RETRIES:
-            logger.exception(
+            logger.error(
                 "Agent '%s' exceeded max retries (%d), giving up",
                 name,
                 _MAX_RESTART_RETRIES,

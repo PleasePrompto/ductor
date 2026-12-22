@@ -69,6 +69,17 @@ Startup/maintenance behavior:
   - `failed`
   - `cancelled`
 
+Failed runs retain an optional `diagnostics` object in `tasks.json` and `GET /tasks/list`.
+It records the failure stage, process return code when available, timeout and
+cancellation flags, and up to 500 characters of stderr. Diagnostic excerpts
+mask common credential formats, URLs and internal paths. Resuming a task
+clears the previous diagnostics.
+
+The parent receives up to 4,000 characters each of partial assistant output
+when provided by the CLI and `TASKMEMORY.md`. These excerpts are unverified
+and only reach the parent prompt. A failed delivery never sends them directly
+to chat. Ductor does not automatically retry failed tasks.
+
 Resume behavior:
 
 - allowed from `done|failed|cancelled|waiting`
@@ -77,7 +88,8 @@ Resume behavior:
 
 Cancellation behavior:
 
-- `TaskHub.cancel()` and `cancel_all()` kill the registered subprocess tree first via `ProcessRegistry.kill_for_task(task_id)`
+- Waiting tasks can be cancelled from `/tasks` or `cancel_task.py`, even after a restart. Cancellation clears the pending question and preserves the resumable session.
+- For running tasks, `TaskHub.cancel()` and `cancel_all()` kill the registered subprocess tree first via `ProcessRegistry.kill_for_task(task_id)`
 - only after the subprocess is gone is the asyncio task cancelled, which avoids hanging streaming pipes
 
 ## Topic-aware routing

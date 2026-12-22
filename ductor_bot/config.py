@@ -89,9 +89,10 @@ _DEFAULT_COMPACT_PROMPT = (
     "1. Preserve entries from the last {preserve_days} days verbatim.\n"
     "2. For older entries, cluster by topic and replace each cluster with "
     "ONE dense entry that preserves all key facts in fewer lines.\n"
-    "3. Target size: roughly {target_lines} lines total.\n"
+    "3. Aim for roughly {target_lines} lines of your own entries. "
+    "Leave the SHARED KNOWLEDGE block unchanged and exclude it from all line counts.\n"
     "4. Do NOT delete facts -- only compress their expression.\n"
-    "If MAINMEMORY.md is already at or below {target_lines} lines, reply "
+    "If your own entries already fit within {target_lines} lines, reply "
     "exactly: COMPACT_NOOP"
 )
 
@@ -574,9 +575,9 @@ def resolve_user_timezone(configured: str = "") -> ZoneInfo:
 
 def _detect_host_timezone() -> ZoneInfo | None:
     """Detect timezone on Windows via datetime."""
-    import datetime
+    import datetime as dt
 
-    local_tz = datetime.datetime.now(datetime.UTC).astimezone().tzinfo
+    local_tz = dt.datetime.now(dt.UTC).astimezone().tzinfo
     if local_tz is None:
         return None
     tz_name = getattr(local_tz, "key", None) or str(local_tz)
@@ -664,6 +665,12 @@ class ModelRegistry:
     Gemini / Antigravity / Grok models refresh from CLI discovery when available.
     Codex models are discovered dynamically at runtime.
     """
+
+    def resolve_provider(self, model: str, *, default_model: str, provider: str) -> str:
+        """Respect the selected CLI, including custom and overlapping model IDs."""
+        if model == default_model and provider:
+            return provider
+        return self.provider_for(model)
 
     @staticmethod
     def provider_for(model_id: str) -> str:

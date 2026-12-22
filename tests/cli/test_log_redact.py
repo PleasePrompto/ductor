@@ -218,3 +218,27 @@ def test_antigravity_safe_command_redacts_before_truncation() -> None:
     assert _FAKE_SECRET not in rendered
     assert "GITHUB_TOKEN=***" in rendered
     assert "DUCTOR_CHAT_ID=42" in rendered
+
+
+@pytest.mark.parametrize(
+    "diagnostic",
+    [
+        "Authorization: Bearer plainsecret",
+        '{"access_token": "plainsecret"}',
+        'MY_API_KEY="quoted plainsecret phrase"',
+        "https://name:plainsecret@site.invalid/page",
+        "-----BEGIN PRIVATE KEY-----\nplainsecret\n-----END PRIVATE KEY-----",
+        "ghp_plainsecret",
+        "123456789:plainsecret",
+        r"C:\private\plainsecret",
+        "/private/plainsecret",
+    ],
+)
+def test_redact_error_text(diagnostic: str) -> None:
+    from ductor_bot.cli._log_redact import redact_error_text
+
+    result = redact_error_text(f"Timeout\n{diagnostic}\n" + "x" * 1500)
+    assert result.startswith("Timeout")
+    assert "plainsecret" not in result
+    assert "[redacted]" in result
+    assert len(result) <= 500

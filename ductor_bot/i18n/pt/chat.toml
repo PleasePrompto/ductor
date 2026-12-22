@@ -4,6 +4,7 @@
 # -- Gerenciamento de sessão ---------------------------------------------------
 
 [session]
+model_unavailable = "O Codex não pode usar {model} com esta conta. Escolha outro modelo com /model. A sessão foi preservada."
 error_header = "**Erro de Sessão**"
 error_body = """\
 [{model}] Algo deu errado.

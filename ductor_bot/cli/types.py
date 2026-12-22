@@ -34,6 +34,7 @@ class CLIResponse(BaseModel):
     is_error: bool = False
     returncode: int | None = None
     stderr: str = ""
+    partial_output: str = ""
     timed_out: bool = False
     duration_ms: float | None = None
     duration_api_ms: float | None = None
@@ -104,3 +105,5 @@ class AgentResponse:
     timed_out: bool = False
     duration_ms: float | None = None
     stream_fallback: bool = False
+    stderr: str = ""
+    partial_output: str = ""

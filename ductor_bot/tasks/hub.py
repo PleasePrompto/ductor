@@ -6,11 +6,14 @@ import asyncio
 import contextlib
 import logging
 import time
+import traceback
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
-from ductor_bot.cli.types import AgentRequest
+from ductor_bot.cli._log_redact import redact_error_text
+from ductor_bot.cli.types import AgentRequest, AgentResponse
 from ductor_bot.tasks.models import (
+    TaskDiagnostics,
     TaskEntry,
     TaskInFlight,
     TaskResult,
@@ -260,6 +263,7 @@ class TaskHub:
             completed_at=0.0,
             error="",
             result_preview="",
+            diagnostics=None,
             last_question="",
         )
 
@@ -358,8 +362,23 @@ class TaskHub:
         except Exception:
             logger.exception("Question delivery failed for task %s", entry.task_id)
 
+    def _cancel_waiting(self, task_id: str) -> bool:
+        """A waiting worker has already exited. Keep its session available for resume."""
+        entry = self._registry.get(task_id)
+        if entry is None or entry.status != "waiting":
+            return False
+        self._registry.update_status(
+            task_id,
+            "cancelled",
+            last_question="",
+            completed_at=time.time(),
+            diagnostics=TaskDiagnostics(stage="cancelled", cancelled=True),
+        )
+        logger.info("Cancelled waiting task id=%s", task_id)
+        return True
+
     async def cancel(self, task_id: str) -> bool:
-        """Cancel a running task. Returns True if cancelled.
+        """Cancel a running or waiting task. Returns True if cancelled.
 
         Kill order (per issue #92 / Pitfall 2): subprocess tree first so the
         CLI's streaming ``await`` unblocks, THEN asyncio task. Inverting this
@@ -368,6 +387,8 @@ class TaskHub:
         """
         inflight = self._in_flight.get(task_id)
         if inflight is None or inflight.asyncio_task is None or inflight.asyncio_task.done():
+            if self._cancel_waiting(task_id):
+                return True
             logger.info("Cancel requested for non-running task id=%s", task_id)
             return False
         registry = self._resolve_process_registry(inflight.entry.parent_agent)
@@ -376,11 +397,13 @@ class TaskHub:
         inflight.asyncio_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await inflight.asyncio_task
+        # A question may already be awaiting final delivery when cancel arrives.
+        self._cancel_waiting(task_id)
         logger.info("Task cancel accepted id=%s name='%s'", task_id, inflight.entry.name)
         return True
 
     async def cancel_all(self, chat_id: int) -> int:
-        """Cancel all running tasks for a chat.
+        """Cancel all running and waiting tasks for a chat.
 
         Kill order mirrors :meth:`cancel`: every task's subprocess tree is
         killed first (one ``kill_for_task`` per task) before any asyncio
@@ -396,8 +419,14 @@ class TaskHub:
                 and not inflight.asyncio_task.done()
             )
         ]
+        running_ids = {task_id for task_id, _, _ in targets}
+        waiting = sum(
+            self._cancel_waiting(entry.task_id)
+            for entry in self._registry.list_all(chat_id=chat_id)
+            if entry.status == "waiting" and entry.task_id not in running_ids
+        )
         if not targets:
-            return 0
+            return waiting
         for task_id, parent_agent, _ in targets:
             registry = self._resolve_process_registry(parent_agent)
             if registry is not None:
@@ -406,8 +435,11 @@ class TaskHub:
         for atask in cancelled:
             atask.cancel()
         await asyncio.gather(*cancelled, return_exceptions=True)
-        logger.info("Task cancel accepted for %d task(s) chat=%s", len(cancelled), chat_id)
-        return len(cancelled)
+        for task_id in running_ids:
+            self._cancel_waiting(task_id)
+        count = len(cancelled) + waiting
+        logger.info("Task cancel accepted for %d task(s) chat=%s", count, chat_id)
+        return count
 
     async def shutdown(self) -> None:
         """Cancel all in-flight tasks and clean up."""
@@ -504,36 +536,43 @@ class TaskHub:
     ) -> None:
         """Execute task as CLI subprocess."""
         cli = self._cli_services.get(entry.parent_agent) or self._cli_service
-        assert cli is not None
-
         t0 = time.monotonic()
         final_delivery_started = False
+        stage: Literal["setup", "execution", "delivery"] = "setup"
         try:
+            cli = _require_cli_service(cli)
             timeout = self._config.timeout_seconds
             request = await self._prepare_request(entry, prompt, cli, resume_session)
+            stage = "execution"
             response = await cli.execute(request)
+            stage = "delivery"
 
             elapsed = time.monotonic() - t0
             inflight = self._in_flight.get(entry.task_id)
             has_pending = bool(inflight and inflight.has_pending_question)
             status, error = _classify_task_response(response, timeout, has_pending)
-
-            # Accumulate turns (resume adds to previous count)
-            total_turns = entry.num_turns + response.num_turns
+            diagnostics = _task_diagnostics(response, status)
+            result_text = response.result
+            if status == "failed":
+                result_text = _failed_progress(
+                    response.partial_output, self._registry.taskmemory_path(entry.task_id)
+                )
+            elif status == "cancelled":
+                result_text = redact_error_text(result_text, max_length=_TASKMEMORY_MAX_LEN)
 
             self._registry.update_status(
                 entry.task_id,
                 status,
-                session_id=response.session_id or "",
+                session_id=response.session_id or entry.session_id,
+                diagnostics=diagnostics,
                 completed_at=time.time(),
                 elapsed_seconds=elapsed,
                 error=error,
-                result_preview=(response.result or "")[:_RESULT_PREVIEW_LEN],
-                num_turns=total_turns,
+                result_preview=result_text[:_RESULT_PREVIEW_LEN],
+                num_turns=entry.num_turns + response.num_turns,
             )
 
-            result_text = response.result or ""
-            session_id = response.session_id or ""
+            session_id = entry.session_id
 
             # Append TASKMEMORY.md content so the parent gets the full picture.
             # Also include it on cancelled tasks (MED #1): partial work a
@@ -583,6 +622,7 @@ class TaskHub:
             self._registry.update_status(
                 entry.task_id,
                 "cancelled",
+                diagnostics=TaskDiagnostics(stage="cancelled", cancelled=True),
                 completed_at=time.time(),
                 elapsed_seconds=elapsed,
             )
@@ -609,35 +649,50 @@ class TaskHub:
                 )
             raise
 
-        except Exception:
-            logger.exception("Task failed id=%s name='%s'", entry.task_id, entry.name)
+        except Exception as exc:
             elapsed = time.monotonic() - t0
-            error_msg = "Internal error (check logs)"
+            # Never log raw exc_info. Providers can echo secrets in the exception.
+            logger.log(
+                logging.ERROR,
+                "Task failed id=%s stage=%s cause=%s\n%s",
+                entry.task_id,
+                stage,
+                type(exc).__name__,
+                redact_error_text(traceback.format_exc(), max_length=8000),
+            )
+            error_msg = (
+                "CLI unavailable. Check the provider installation."
+                if cli is None or isinstance(exc, FileNotFoundError)
+                else f"Task {stage} failed. Check the bot logs."
+            )
+            partial = _failed_progress("", self._registry.taskmemory_path(entry.task_id))
             self._registry.update_status(
                 entry.task_id,
                 "failed",
                 completed_at=time.time(),
                 elapsed_seconds=elapsed,
                 error=error_msg,
+                diagnostics=TaskDiagnostics(stage=stage),
+                result_preview=partial[:_RESULT_PREVIEW_LEN],
             )
-            with contextlib.suppress(Exception):
-                await self._deliver(
-                    TaskResult(
-                        task_id=entry.task_id,
-                        chat_id=entry.chat_id,
-                        parent_agent=entry.parent_agent,
-                        name=entry.name,
-                        prompt_preview=entry.prompt_preview,
-                        result_text="",
-                        status="failed",
-                        elapsed_seconds=elapsed,
-                        provider=entry.provider,
-                        model=entry.model,
-                        error=error_msg,
-                        original_prompt=entry.original_prompt,
-                        thread_id=entry.thread_id,
-                    )
+            await self._deliver(
+                TaskResult(
+                    task_id=entry.task_id,
+                    chat_id=entry.chat_id,
+                    parent_agent=entry.parent_agent,
+                    name=entry.name,
+                    prompt_preview=entry.prompt_preview,
+                    result_text=partial,
+                    status="failed",
+                    elapsed_seconds=elapsed,
+                    provider=entry.provider,
+                    model=entry.model,
+                    session_id=entry.session_id,
+                    error=error_msg,
+                    original_prompt=entry.original_prompt,
+                    thread_id=entry.thread_id,
                 )
+            )
 
     async def _deliver(self, result: TaskResult) -> None:
         """Deliver result to the parent agent's registered callback."""
@@ -667,22 +722,62 @@ _CANCEL_RETURNCODES = frozenset({143, 137, -15, -9})
 
 
 def _classify_task_response(
-    response: object, timeout: float, has_pending_question: bool
+    response: AgentResponse, timeout: float, has_pending_question: bool
 ) -> tuple[str, str]:
     """Map a CLIResponse to (status, error_message) for the task registry.
 
     Exit 143/137 (= 128 + SIGTERM/SIGKILL) means kill_for_task terminated the
     subprocess — surface as ``cancelled``, not ``failed``.
     """
-    if getattr(response, "timed_out", False):
+    if response.timed_out:
         return "failed", f"Timeout after {timeout:.0f}s"
-    if getattr(response, "is_error", False):
-        if getattr(response, "returncode", None) in _CANCEL_RETURNCODES:
+    if response.is_error:
+        if response.returncode in _CANCEL_RETURNCODES:
             return "cancelled", ""
-        return "failed", getattr(response, "result", None) or "CLI error"
+        detail = response.result if response.result != response.partial_output else ""
+        reason = redact_error_text(detail or response.stderr)
+        if not reason and response.returncode is not None:
+            reason = f"Provider exited with code {response.returncode} without a final response."
+        return "failed", reason or "CLI error"
     if has_pending_question:
         return "waiting", ""
     return "done", ""
+
+
+def _require_cli_service(cli: CLIService | None) -> CLIService:
+    if cli is None:
+        raise RuntimeError("No CLI service available")
+    return cli
+
+
+def _task_diagnostics(response: AgentResponse, status: str) -> TaskDiagnostics | None:
+    if status not in {"failed", "cancelled"}:
+        return None
+    cancelled = status == "cancelled"
+    return TaskDiagnostics(
+        stage="cancelled" if cancelled else "timeout" if response.timed_out else "provider",
+        returncode=response.returncode,
+        timed_out=response.timed_out,
+        cancelled=cancelled,
+        stderr=redact_error_text(response.stderr),
+    )
+
+
+def _failed_progress(partial: str, taskmemory_path: Path) -> str:
+    """Expose partial output to the parent only. Never read redirected task files."""
+    text = redact_error_text(partial, max_length=_TASKMEMORY_MAX_LEN)
+    if taskmemory_path.is_symlink() or not taskmemory_path.is_file():
+        return text
+    try:
+        with taskmemory_path.open(encoding="utf-8", errors="replace") as memory:
+            content = memory.read(_TASKMEMORY_MAX_LEN + 1)
+    except OSError:
+        logger.warning("Cannot read partial task memory")
+        return text
+    excerpt = redact_error_text(content, max_length=_TASKMEMORY_MAX_LEN)
+    if len(content) > _TASKMEMORY_MAX_LEN:
+        excerpt += "\n[... truncated]"
+    return f"{text}\n\nTASKMEMORY.md\n{excerpt}".strip() if excerpt else text
 
 
 def _append_taskmemory(result_text: str, taskmemory_path: Path) -> str:

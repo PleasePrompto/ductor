@@ -4,6 +4,7 @@
 # -- Session-Verwaltung --------------------------------------------------------
 
 [session]
+model_unavailable = "Codex kann {model} mit diesem Konto nicht nutzen. Wähle mit /model ein anderes Modell. Deine Sitzung bleibt erhalten."
 error_header = "**Session-Fehler**"
 error_body = """\
 [{model}] Da ist was schiefgelaufen.

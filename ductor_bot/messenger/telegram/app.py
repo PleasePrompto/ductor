@@ -68,6 +68,7 @@ from ductor_bot.messenger.telegram.middleware import (
     AuthMiddleware,
     SequentialMiddleware,
 )
+from ductor_bot.messenger.telegram.polling import TelegramSession
 from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
 from ductor_bot.messenger.telegram.sender import (
     send_files_from_text as _send_files_from_text,
@@ -194,6 +195,7 @@ class TelegramBot:
 
         self._bot = Bot(
             token=config.telegram_token,
+            session=TelegramSession(),
             default=DefaultBotProperties(parse_mode=ParseMode.HTML),
         )
         self._notification_service: NotificationService = TelegramNotificationService(

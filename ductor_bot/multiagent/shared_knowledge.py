@@ -31,6 +31,23 @@ def _find_markers(text: str) -> tuple[str, str] | None:
     return None
 
 
+def agent_memory_line_count(text: str) -> int:
+    """Count local lines, excluding complete synchronized blocks and their markers."""
+    lines = text.splitlines()
+    shared = 0
+    start = 0
+    expected_end = ""
+    for index, line in enumerate(lines):
+        marker = line.strip()
+        if marker in {_START_MARKER, _LEGACY_START}:
+            start = index
+            expected_end = _END_MARKER if marker == _START_MARKER else _LEGACY_END
+        elif expected_end and marker == expected_end:
+            shared += index - start + 1
+            expected_end = ""
+    return len(lines) - shared
+
+
 def _sync_agent_io(shared_path: Path, mainmemory_path: Path) -> bool:
     """Synchronous file I/O for injecting shared knowledge into one agent.
 

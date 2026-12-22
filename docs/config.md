@@ -462,8 +462,8 @@ Runtime behavior:
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `enabled` | `bool` | `true` | Enables LLM-driven compaction after a flush when file size threshold is exceeded |
-| `trigger_lines` | `int` | `70` | `MAINMEMORY.md` line-count threshold that makes compaction eligible |
-| `target_lines` | `int` | `40` | Target post-compaction size used in the prompt template |
+| `trigger_lines` | `int` | `70` | `MAINMEMORY.md` line-count threshold, excluding synchronized shared knowledge |
+| `target_lines` | `int` | `40` | Target number of agent-owned lines in the default compaction prompt |
 | `preserve_recency_days` | `int` | `14` | Recent entries to preserve verbatim during compaction |
 | `prompt` | `str` | default prompt template | Formatted at runtime with `target_lines` and `preserve_days` |
 
@@ -587,7 +587,7 @@ Toggles are read live from `config.json` on each skill-sync tick (independent of
 
 ## Runtime hot-reload (`config_reload.py`)
 
-`Orchestrator.create()` starts `ConfigReloader`, which polls `config.json` every 5 seconds, validates it with `AgentConfig`, diffs top-level fields, and applies safe changes without restart.
+`Orchestrator.create()` starts `ConfigReloader`, which polls `config.json` content every 5 seconds, validates it with `AgentConfig`, diffs top-level fields, and applies safe changes without restart. Content comparison avoids missing rapid or equal-size rewrites on filesystems with coarse timestamp updates.
 
 Hot-reloadable top-level fields:
 

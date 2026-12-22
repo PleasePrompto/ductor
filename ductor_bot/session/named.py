@@ -246,6 +246,7 @@ class NamedSessionRegistry:
         model: str,
         prompt_preview: str,
         reasoning_effort: str = "",
+        *,
         key: SessionKey | None = None,
     ) -> NamedSession:
         """Create a new named session. Raises ValueError if limit exceeded."""

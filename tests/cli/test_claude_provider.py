@@ -26,6 +26,8 @@ from ductor_bot.cli.stream_events import (
     StreamEvent,
     SystemInitEvent,
 )
+from tests.cli.process_fakes import fake_process as _fake_process
+from tests.cli.process_fakes import fake_streaming_process as _fake_streaming_process
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -62,43 +64,6 @@ def _make_cli(
         **kwargs,
     )
     return ClaudeCodeCLI(cfg)
-
-
-def _fake_process(
-    stdout: bytes = b"",
-    stderr: bytes = b"",
-    returncode: int = 0,
-) -> MagicMock:
-    """Build a mock asyncio.subprocess.Process."""
-    proc = MagicMock(spec=asyncio.subprocess.Process)
-    proc.communicate = AsyncMock(return_value=(stdout, stderr))
-    proc.wait = AsyncMock(return_value=returncode)
-    proc.returncode = returncode
-    proc.pid = 12345
-    proc.kill = MagicMock()
-    proc.stdin = MagicMock()
-    return proc
-
-
-def _fake_streaming_process(
-    lines: list[bytes],
-    stderr: bytes = b"",
-    returncode: int = 0,
-) -> MagicMock:
-    """Build a mock process whose stdout.readline() yields lines then b""."""
-    proc = MagicMock(spec=asyncio.subprocess.Process)
-    proc.pid = 12345
-    proc.returncode = returncode
-    proc.kill = MagicMock()
-    proc.wait = AsyncMock(return_value=returncode)
-    proc.stdin = MagicMock()
-
-    line_iter = iter([*lines, b""])
-    proc.stdout = MagicMock()
-    proc.stdout.readline = AsyncMock(side_effect=lambda: next(line_iter))
-    proc.stderr = MagicMock()
-    proc.stderr.read = AsyncMock(return_value=stderr)
-    return proc
 
 
 async def _collect_stream(
