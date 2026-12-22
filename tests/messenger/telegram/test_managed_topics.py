@@ -193,3 +193,13 @@ async def test_worker_subprocess_minimal_and_stateless(
     fake.stdin.write.assert_called_once_with(b"--model injected")
     assert set(spawn.call_args.kwargs["env"]) == {"HOME", "PATH", "LANG"}
     assert spawn.call_args.kwargs["cwd"] == tmp_path
+
+
+async def test_operator_mode_blocks_stale_notifications_before_network(bot: TelegramBot) -> None:
+    with patch.object(AiohttpSession, "make_request", new_callable=AsyncMock) as send:
+        for destination in (99, 2, -321, "@unlisted"):
+            with pytest.raises(PermissionError, match="allowlist"):
+                await bot.bot_instance.send_message(destination, "private notification")
+        send.assert_not_awaited()
+        await bot.bot_instance.send_message(1, "private notification")
+        send.assert_awaited_once()

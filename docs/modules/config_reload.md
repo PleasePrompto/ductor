@@ -18,8 +18,10 @@ and save it again.
 | `allowed_user_ids`, `allowed_group_ids` | Reload normally. A change involving [operator mode](operators.md) requires a restart. |
 | Other top-level fields | Restart. This includes tokens, transport selection, Docker, the API, webhooks, `tasks`, `timeouts`, `memory_guard` and privileged controls. |
 
-A valid save can contain both live and restart-required changes. Inspect the
-[logs](logging.md) for deferred field names. For an access change that spans
+A valid save can contain both live and restart-required changes. While
+entering, using or leaving operator mode, any restart-required change defers
+the entire edit. This keeps new permissions away from previously authorized
+users. Inspect the [logs](logging.md) for deferred field names. For an access change that spans
 several settings, stop the bot first and restart with the complete configuration.
 
 ## Where to check the behavior

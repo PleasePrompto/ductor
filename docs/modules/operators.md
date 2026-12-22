@@ -8,6 +8,9 @@ Set `telegram_operator_ids` to positive numeric Telegram user IDs in
 contain exactly these IDs. Restart after changing users, groups or operators.
 Anonymous senders and other bots cannot act as operators. Use the main bot's
 private chat for maintenance, skills, accounts and file management.
+Scheduled Telegram deliveries and notifications are limited to operators
+and explicitly listed group or channel IDs. Managed guest groups only accept
+replies from their dedicated workers.
 
 | What you want to do | Where to start |
 | --- | --- |

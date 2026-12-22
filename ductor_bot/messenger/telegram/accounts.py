@@ -45,11 +45,13 @@ class AccountMiddleware(BaseMiddleware):
         self._lock = asyncio.Lock()
         self._pending: dict[int, tuple[int, str, float]] = {}
 
-    def _allowed(self, message: Message, user_id: int) -> bool:
-        return bool(self._config.claude_accounts) and is_private_operator(
+    def _allowed(self, message: Message, actor: User) -> bool:
+        if actor.is_bot or message.sender_chat is not None or not self._config.claude_accounts:
+            return False
+        return is_private_operator(
             self._config,
             agent_name=self._agent_name,
-            user_id=user_id,
+            user_id=actor.id,
             chat_id=message.chat.id,
             chat_type=message.chat.type,
         )
@@ -71,7 +73,7 @@ class AccountMiddleware(BaseMiddleware):
         return await handler(event, data)
 
     async def show_for(self, message: Message, actor: User | None) -> None:
-        if not actor or not self._allowed(message, actor.id):
+        if not actor or not self._allowed(message, actor):
             return
         nonce = secrets.token_urlsafe(12)
         buttons = [
@@ -88,7 +90,7 @@ class AccountMiddleware(BaseMiddleware):
 
     async def _select(self, query: CallbackQuery) -> None:
         user_id, message = query.from_user.id, query.message
-        if not isinstance(message, Message) or not self._allowed(message, user_id):
+        if not isinstance(message, Message) or not self._allowed(message, query.from_user):
             await query.answer()
             return
 
@@ -99,6 +101,7 @@ class AccountMiddleware(BaseMiddleware):
                 pending is None
                 or pending[:2] != (message.message_id, nonce)
                 or time.monotonic() >= pending[2]
+                or alias == self._config.claude_account
                 or alias not in self._config.claude_accounts
             ):
                 await query.answer(t("account.expired"))

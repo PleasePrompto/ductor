@@ -267,3 +267,39 @@ class TestConfigReloader:
 
         await reloader._check()
         on_hot.assert_not_called()
+
+
+async def test_operator_change_cannot_hot_reload_project_access_for_previous_users(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "config.json"
+    initial = AgentConfig(allowed_user_ids=[1, 2], file_access="workspace")
+    target = AgentConfig(
+        allowed_user_ids=[1],
+        telegram_operator_ids=[1],
+        file_access="all",
+        project_roots={"work": "~/work"},
+    )
+    path.write_text(initial.model_dump_json())
+    hot = MagicMock()
+    restart = MagicMock()
+    reload_config = ConfigReloader(path, initial, on_hot_reload=hot, on_restart_needed=restart)
+    path.write_text(target.model_dump_json())
+    await reload_config._check()
+    hot.assert_not_called()
+    restart.assert_called_once()
+    assert initial.project_roots == {}
+    assert initial.file_access == "workspace"
+    assert {"file_access", "project_roots", "telegram_operator_ids"}.issubset(
+        restart.call_args.args[0]
+    )
+
+
+async def test_operator_mode_allows_standalone_model_changes(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    current = AgentConfig(allowed_user_ids=[1], telegram_operator_ids=[1], model="sonnet")
+    path.write_text(current.model_dump_json())
+    reloader = ConfigReloader(path, current)
+    path.write_text(current.model_copy(update={"model": "opus"}).model_dump_json())
+    await reloader._check()
+    assert current.model == "opus"

@@ -181,12 +181,13 @@ class ConfigReloader:
             return
 
         hot, restart = classify_changes(changes)
-        if self._config.telegram_operator_ids or new_config.telegram_operator_ids:
-            # Applying only half a change could make a former guest a host operator.
-            for field in ("allowed_user_ids", "allowed_group_ids"):
-                if field in hot:
-                    del hot[field]
-                    restart.append(field)
+        if (self._config.telegram_operator_ids or new_config.telegram_operator_ids) and (
+            restart or {"allowed_user_ids", "allowed_group_ids"}.intersection(hot)
+        ):
+            # A role or transport change must never give old users the new
+            # configuration's project roots, CLI flags or filesystem privileges.
+            restart = sorted(changes)
+            hot.clear()
 
         if hot:
             self._apply_hot(new_config, hot)

@@ -68,3 +68,19 @@ async def test_auth_rejects_anonymous_and_bot_senders_and_stale_allowlist() -> N
         )
         await auth(handler, message, {})
     handler.assert_not_called()
+
+
+async def test_operator_cannot_be_substituted_in_private_chat_or_channel() -> None:
+    auth = AuthMiddleware({1}, operator_ids=frozenset({1}))
+    handler = AsyncMock()
+    for chat_id, kind in ((2, "private"), (-100, "channel")):
+        message = Message.model_validate(
+            {
+                "message_id": 1,
+                "date": 1,
+                "chat": {"id": chat_id, "type": kind},
+                "from": {"id": 1, "is_bot": False, "first_name": "Test"},
+            }
+        )
+        await auth(handler, message, {})
+    handler.assert_not_called()

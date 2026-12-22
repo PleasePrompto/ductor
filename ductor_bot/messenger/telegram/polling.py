@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from aiogram.methods import TelegramMethod
     from aiogram.methods.base import TelegramType
 
+    from ductor_bot.config import AgentConfig
+
 logger = logging.getLogger(__name__)
 
 # Ignore isolated timeouts. aiogram owns the backoff between attempts.
@@ -30,9 +32,16 @@ class ManagedReply(SendMessage):
 class TelegramSession(AiohttpSession):
     """Keep long polls on a separate connector so they can be reset independently."""
 
-    def __init__(self, *, managed_groups: frozenset[int] = frozenset()) -> None:
+    def __init__(self, config: AgentConfig) -> None:
         super().__init__()
-        self._managed_groups = frozenset(map(str, managed_groups))
+        self._managed_groups = {str(topic.chat_id) for topic in config.managed_topics}
+        self._destinations = {str(uid) for uid in config.telegram_operator_ids}
+        if self._destinations:
+            self._destinations.update(
+                str(chat_id)
+                for chat_id in (*config.allowed_group_ids, *config.allowed_channel_ids)
+                if chat_id < 0
+            )
         self._polling: AiohttpSession | None = None
         self._failures = 0
 
@@ -42,12 +51,13 @@ class TelegramSession(AiohttpSession):
         method: TelegramMethod[TelegramType],
         timeout: int | None = None,
     ) -> Coroutine[Any, Any, TelegramType]:
-        if (
-            self._managed_groups
-            and str(getattr(method, "chat_id", None)) in self._managed_groups
-            and not isinstance(method, (ManagedReply, GetChat, LeaveChat))
-        ):
-            raise PermissionError("Host delivery to a managed group is disabled")
+        # Also cover scheduled work and notifications left over from older configurations.
+        destination = getattr(method, "chat_id", None)
+        if destination is not None and not isinstance(method, (GetChat, LeaveChat)):
+            if self._destinations and str(destination) not in self._destinations:
+                raise PermissionError("Telegram destination is outside the operator allowlist")
+            if str(destination) in self._managed_groups and not isinstance(method, ManagedReply):
+                raise PermissionError("Host delivery to a managed group is disabled")
         long_poll = isinstance(method, GetUpdates) and bool(method.timeout)
         if long_poll:
             return self._long_poll(bot, method, timeout)

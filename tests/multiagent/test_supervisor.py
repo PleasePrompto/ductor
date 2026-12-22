@@ -618,3 +618,39 @@ class TestIsTransient:
         """Auth/conflict errors (and anything unknown) must terminate the supervisor."""
         exc = type("TelegramUnauthorizedError", (Exception,), {})("bad token")
         assert _is_transient(exc) is False
+
+
+async def test_invalid_subagent_reconfiguration_disables_old_agent_and_keeps_watcher(
+    supervisor: AgentSupervisor,
+) -> None:
+    supervisor._main_config.telegram_operator_ids = [1]
+    sub = SubAgentConfig(name="sub", allowed_user_ids=[2])
+    stack = MagicMock(config=AgentConfig())
+    stack.shutdown = AsyncMock()
+    supervisor._stacks["sub"] = stack
+    with (
+        patch.object(supervisor._registry, "load", return_value=[sub]),
+        patch("ductor_bot.multiagent.supervisor.AgentStack.create") as create,
+    ):
+        await supervisor._on_agents_changed()
+        stack.shutdown.assert_awaited_once()
+        assert "sub" not in supervisor._stacks
+        result = await supervisor.start_agent_by_name("sub")
+        assert "Could not start" in result
+        create.assert_not_called()
+
+
+async def test_subagent_allowlist_revocation_restarts_with_same_token(
+    supervisor: AgentSupervisor,
+) -> None:
+    previous = AgentConfig(telegram_token="same", allowed_user_ids=[1, 2])
+    supervisor._stacks["sub"] = MagicMock(config=previous)
+    sub = SubAgentConfig(name="sub", telegram_token="same", allowed_user_ids=[1])
+    with (
+        patch.object(supervisor._registry, "load", return_value=[sub]),
+        patch.object(supervisor, "stop_agent") as stop,
+        patch.object(supervisor, "_start_sub_agent") as start,
+    ):
+        await supervisor._on_agents_changed()
+        stop.assert_awaited_once_with("sub")
+        start.assert_awaited_once_with(sub)

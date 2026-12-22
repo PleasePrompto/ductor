@@ -290,6 +290,9 @@ class TestHotReloadChannelIds:
 
         new_cfg = _make_config(channel_ids=[channel_id])
         # Only language changed — channels must be untouched
-        tg_bot._on_auth_hot_reload(new_cfg, {"language": "de"})
+        with patch.object(tg_bot, "_sync_commands", new_callable=AsyncMock) as sync:
+            tg_bot._on_auth_hot_reload(new_cfg, {"language": "de"})
+            await tg_bot._lang_sync_task
+            sync.assert_awaited_once()
 
         assert channel_id in tg_bot._allowed_channels
