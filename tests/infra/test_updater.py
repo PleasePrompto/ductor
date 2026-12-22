@@ -78,6 +78,17 @@ class TestPerformUpgradePipeline:
         assert cmd[-1] == "ductor[api]==2.0.0"
         assert "eager" in cmd
 
+    def test_pipx_uv_backend_only_gets_supported_options(self, tmp_path: Path) -> None:
+        (tmp_path / "pipx_metadata.json").write_text('{"backend":"uv"}')
+        with patch("sys.prefix", str(tmp_path)):
+            cmd = _build_upgrade_command(mode="pipx", target_version="2.0.0", force_reinstall=True)
+        assert cmd[:3] == ["pipx", "runpip", "ductor"]
+        assert "--upgrade-strategy" not in cmd
+        assert "--upgrade" in cmd
+        assert "--reinstall" in cmd
+        assert "--no-cache" in cmd
+        assert cmd[-1].endswith("==2.0.0")
+
     def test_build_uv_upgrade_command(self) -> None:
         cmd = _build_upgrade_command(
             mode="uv",

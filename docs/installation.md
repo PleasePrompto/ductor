@@ -110,6 +110,11 @@ Use the [log guide](modules/logging.md) to collect a minimal, redacted failure r
 
 ## Upgrade and uninstall
 
+If `ductor upgrade` on 0.20.2 reports an unsupported `--upgrade-strategy`
+option under pipx, stop the bot, run `pipx upgrade ductor` and restart as
+usual. Version 0.30 reads the pipx environment's backend before choosing
+upgrade options. Check any extra integrations after a manual upgrade.
+
 Back up your entire bot home privately, including hidden files. Stop any
 other bots sharing the Python environment. Run `ductor upgrade` as the user
 who owns the installation. For a manually managed update, stop the bot,

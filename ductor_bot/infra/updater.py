@@ -78,6 +78,19 @@ def _is_newer_version(candidate: str, current: str) -> bool:
     ) > _parse_version(current)
 
 
+def _pipx_uses_uv() -> bool:
+    """Read the installer recorded for this environment by pipx."""
+    try:
+        metadata = json.loads((Path(sys.prefix) / "pipx_metadata.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        # Older pipx installations only use pip.
+        return False
+    except (OSError, ValueError):
+        logger.warning("Cannot read pipx backend metadata, using pip options")
+        return False
+    return isinstance(metadata, dict) and metadata.get("backend") == "uv"
+
+
 def _build_upgrade_command(
     *,
     mode: str,
@@ -103,9 +116,11 @@ def _build_upgrade_command(
     if target_version:
         spec += f"=={target_version}"
     cmd = ["pipx", "runpip", "ductor"] if mode == "pipx" else [sys.executable, "-m", "pip"]
-    cmd.extend(["install", "--upgrade", "--upgrade-strategy", "eager", "--no-cache-dir"])
+    uses_uv = mode == "pipx" and _pipx_uses_uv()
+    cmd.extend(["install", "--upgrade"])
+    cmd.extend(["--no-cache"] if uses_uv else ["--upgrade-strategy", "eager", "--no-cache-dir"])
     if force_reinstall:
-        cmd.append("--force-reinstall")
+        cmd.append("--reinstall" if uses_uv else "--force-reinstall")
     cmd.append(spec)
     return cmd
 

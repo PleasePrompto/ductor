@@ -21,6 +21,11 @@ remain available from [the command reference](commands.md).
 
 ## Upgrade from 0.20
 
+If `ductor upgrade` on 0.20.2 reports an unsupported `--upgrade-strategy`
+option under pipx, stop the bot, run `pipx upgrade ductor` and restart as
+usual. Version 0.30 reads the pipx environment's backend before choosing
+upgrade options. Check any extra integrations after a manual upgrade.
+
 1. Back up your entire bot home and follow the [upgrade instructions](installation.md#upgrade-and-uninstall).
    No 0.21 installation is needed. The wheel is tested directly against
    0.20.1 and 0.20.2 profiles.
