@@ -189,3 +189,12 @@ class TestMergeSubAgentConfig:
 
         assert result.api.enabled is True
         assert result.api.port == 8742
+
+
+def test_subagent_requires_explicit_cli_cwd(tmp_path: Path) -> None:
+    main = AgentConfig(cli_cwd=str(tmp_path))
+    home = tmp_path / "agents" / "worker"
+    sub = SubAgentConfig(name="worker")
+    assert merge_sub_agent_config(main, sub, home).cli_cwd is None
+    sub.cli_cwd = str(tmp_path)
+    assert merge_sub_agent_config(main, sub, home).cli_cwd == str(tmp_path.resolve())

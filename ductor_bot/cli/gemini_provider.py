@@ -24,6 +24,7 @@ from ductor_bot.cli.base import (
     format_cli_cmd,
     host_path_to_container,
 )
+from ductor_bot.cli.executor import build_subprocess_env
 from ductor_bot.cli.gemini_events import extract_result_text, extract_text, parse_gemini_stream_line
 from ductor_bot.cli.gemini_utils import (
     create_system_prompt_file,
@@ -123,7 +124,7 @@ class GeminiCLI(BaseCLI):
         if system_prompt_path:
             env["GEMINI_SYSTEM_MD"] = system_prompt_path
         self._inject_config_gemini_api_key(env)
-        return env
+        return build_subprocess_env(self._config, base_env=env)
 
     def _inject_config_gemini_api_key(self, env: dict[str, str]) -> None:
         """Inject GEMINI_API_KEY from ductor config when API-key auth mode is active."""

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ductor_bot.background import (
@@ -217,19 +217,17 @@ class Orchestrator:
         self._register_commands()
 
     def _resolve_request_working_dir(self, request: AgentRequest) -> str | None:
-        """Map a CLI request to a per-topic project root, if configured.
-
-        Returns ``None`` (keep the default workspace) for named sessions —
-        their resume consistency depends on a stable working dir — and when
-        no ``project_roots`` entry matches the request's topic.
-        """
-        if request.process_label.startswith("ns:"):
-            return None  # named sessions stay in workspace (resume consistency)
-        return resolve_project_root(
-            self._config.project_roots,
-            chat_id=request.chat_id,
-            topic_id=request.topic_id,
-            topic_name=self._sessions.resolve_topic_name(request.chat_id, request.topic_id),
+        """Use a matching topic root before the agent's default host directory."""
+        if request.process_label.startswith("ns:") or self._config.docker.enabled:
+            return None
+        return (
+            resolve_project_root(
+                self._config.project_roots,
+                chat_id=request.chat_id,
+                topic_id=request.topic_id,
+                topic_name=self._sessions.resolve_topic_name(request.chat_id, request.topic_id),
+            )
+            or self._config.cli_cwd
         )
 
     @property
@@ -769,8 +767,8 @@ class Orchestrator:
             )
         ):
             self._cli_service.update_config(
-                CLIServiceConfig(
-                    working_dir=str(self._paths.workspace),
+                replace(
+                    self._cli_service._config,
                     default_model=config.model,
                     provider=config.provider,
                     max_turns=config.max_turns,
@@ -778,11 +776,11 @@ class Orchestrator:
                     permission_mode=config.permission_mode,
                     reasoning_effort=config.reasoning_effort,
                     gemini_api_key=config.gemini_api_key,
-                    docker_container=self._cli_service._config.docker_container,
                     claude_cli_parameters=tuple(config.cli_parameters.claude),
                     codex_cli_parameters=tuple(config.cli_parameters.codex),
                     gemini_cli_parameters=tuple(config.cli_parameters.gemini),
                     antigravity_cli_parameters=tuple(config.cli_parameters.antigravity),
+                    grok_cli_parameters=tuple(config.cli_parameters.grok),
                     transcribe_command=config.transcription.audio_command,
                     video_transcribe_command=config.transcription.video_command,
                 )

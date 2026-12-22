@@ -41,6 +41,9 @@ class SubAgentConfig(BaseModel):
     # Group behaviour
     group_mention_only: bool | None = None
 
+    # Host projects require an explicit choice for each agent.
+    cli_cwd: str | None = None
+
     # Optional overrides — inherit from main agent if None
     provider: str | None = None
     model: str | None = None
@@ -86,6 +89,7 @@ def merge_sub_agent_config(
     base.update(overrides)
 
     base["ductor_home"] = str(agent_home)
+    base["cli_cwd"] = sub.cli_cwd
     base["transport"] = sub.transport
     base["telegram_token"] = sub.telegram_token
     base["allowed_user_ids"] = sub.allowed_user_ids or []

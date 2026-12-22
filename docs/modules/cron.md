@@ -180,7 +180,7 @@ The CLI subprocess receives routing context via environment variables:
 - `DUCTOR_TOPIC_ID` -- current topic ID (set when `topic_id` is non-None)
 - `DUCTOR_TRANSPORT` -- transport identifier (`"tg"` or `"mx"`)
 
-These are injected by `_build_subprocess_env()` (host mode) and `docker_wrap()` (container mode).
+These are injected by `build_subprocess_env()` (host mode) and `docker_wrap()` (container mode).
 
 The `cron_add.py` tool script auto-reads these env vars to populate the job's routing fields, so jobs created from within a chat/topic automatically route results back to that location.
 

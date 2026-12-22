@@ -128,6 +128,20 @@ class CLIConfig:
     # External transcription hooks (#66) — empty strings keep built-in strategies.
     transcribe_command: str = ""
     video_transcribe_command: str = ""
+    # Fixed agent workspace, distinct from a project-specific process cwd.
+    workspace: str | Path | None = None
+
+    @property
+    def ductor_home(self) -> Path:
+        workspace = Path(self.workspace if self.workspace is not None else self.working_dir)
+        return workspace.parent if workspace.name == "workspace" else workspace
+
+    @property
+    def main_home(self) -> Path:
+        home = self.ductor_home
+        if self.agent_name != "main" and home.parent.name == "agents":
+            return home.parent.parent
+        return home
 
 
 _CONTAINER_DUCTOR_MOUNT = "/ductor"
@@ -195,10 +209,8 @@ def docker_wrap(
 
     logger.debug("docker_wrap container=%s", config.docker_container)
     working_dir = Path(config.working_dir)
-    ductor_home = working_dir.parent if working_dir.name == "workspace" else working_dir
-    main_home = ductor_home
-    if main_home.parent.name == "agents":
-        main_home = main_home.parent.parent
+    ductor_home = config.ductor_home
+    main_home = config.main_home
 
     container_cwd = _to_container_path(working_dir, main_home)
     container_home = _to_container_path(ductor_home, main_home)

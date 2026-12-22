@@ -84,6 +84,11 @@ class TestClassifyChanges:
         _, restart = classify_changes(changes)
         assert "unknown_future_field" in restart
 
+    def test_cli_cwd_is_hot_reloadable(self, tmp_path: Path) -> None:
+        hot, restart = classify_changes({"cli_cwd": (None, str(tmp_path))})
+        assert hot == {"cli_cwd": str(tmp_path)}
+        assert restart == []
+
     def test_project_roots_is_hot_reloadable(self) -> None:
         changes = {"project_roots": ({}, {"my-project": "~/code/my-project"})}
         hot, restart = classify_changes(changes)
