@@ -23,14 +23,9 @@
 
 ---
 
-If you want to control Claude Code, Google's Gemini CLI, OpenAI's Codex CLI, Antigravity CLI, or xAI Grok Build via Telegram, Matrix, or Slack, build automations, or manage multiple agents easily — ductor is the right tool for you. The messaging layer is modular: Telegram, Matrix, and Slack ship today, and new transports plug into the same transport-agnostic core.
+Send a task from your phone, follow tool calls as they happen, and pick up the same session later. ductor runs your installed coding CLIs on your machine, using their existing logins. Your config, session references and workspace live under `~/.ductor/`.
 
-ductor runs on your machine and sends simple console commands as if you were typing them yourself, so you can use your active subscriptions (Claude Max, Google AI Ultra, etc.) directly. No API proxying, no SDK patching, no spoofed headers. Just the official CLIs, executed as subprocesses, with all state kept in plain JSON and Markdown under `~/.ductor/`.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/PleasePrompto/ductor/main/docs/images/ductor-start.jpeg" alt="ductor /start screen" width="49%" />
-  <img src="https://raw.githubusercontent.com/PleasePrompto/ductor/main/docs/images/ductor-quick-actions.jpeg" alt="ductor quick action buttons" width="49%" />
-</p>
+Only allow people you trust with access to that machine. An agent can read files and run commands with the permissions of its account. See the [security guide](SECURITY.md) before sharing a bot.
 
 ## Quick start
 

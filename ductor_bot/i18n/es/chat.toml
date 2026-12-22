@@ -274,7 +274,7 @@ unknown_action = "Acción desconocida. Lista de cron actualizada."
 # -- Bienvenida (Telegram) ----------------------------------------------------
 
 [welcome]
-header = "**¡Bienvenido a ductor.dev{name}!**"
+header = "**¡Bienvenido a ductor{name}!**"
 tagline = """\
 Despliega desde el bolsillo. Automatiza desde el sofá.
 Claude Code, Codex y Gemini — directo desde Telegram."""
@@ -290,7 +290,7 @@ btn_system = "¡Echa un vistazo al sistema!"
 btn_who = "¿Quién eres tú? ¿Quién soy yo?"
 
 prompt_know = """\
-Hey, acabo de configurar ductor.dev y quiero que me conozcas. \
+Hey, acabo de configurar ductor y quiero que me conozcas. \
 Pregúntame todo lo que necesites saber para que trabajemos bien juntos — \
 mi nombre, a qué me dedico, en qué estoy trabajando, cómo me gusta comunicarme. \
 Guarda lo que aprendas en tu memoria."""
@@ -305,7 +305,7 @@ Luego pregúntame quién soy y en qué necesito ayuda."""
 # -- Información ---------------------------------------------------------------
 
 [info]
-header = "**ductor.dev**"
+header = "**ductor**"
 version = "Versión: `{version}`"
 telegram_description = "Agentes de código IA (Claude, Codex, Gemini) en Telegram.\nSesiones con nombre, memoria persistente, tareas cron, webhooks, streaming en vivo."
 matrix_description = "Agentes de código IA (Claude, Codex, Gemini) en Matrix.\nSesiones con nombre, memoria persistente, tareas cron, webhooks, streaming en vivo."
