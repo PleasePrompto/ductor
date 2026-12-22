@@ -392,6 +392,7 @@ topic_reset = "Nieuwe sessie voor **{name}** ({provider})."
 # -- Transportspecifiek ------------------------------------------------------------
 
 [telegram]
+download_failed = "Het downloaden van dat bestand is mislukt."
 group_rejected = "Deze bot is niet geautoriseerd voor deze groep."
 channel_not_whitelisted = "Dit kanaal staat niet op de whitelist, ik vertrek."
 where_header = "**Waar**"

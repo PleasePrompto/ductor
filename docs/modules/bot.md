@@ -62,6 +62,19 @@ Orchestrator-routed commands:
 
 `group_mention_only` is not auth. It is applied later as message-content gating.
 
+`group_quiet` is off by default. In Telegram groups, `no_indicators` hides queue
+notices, reactions, typing and partial text. The bot waits for a complete reply.
+With `reply_only` it sends that reply only when the user replied to this bot.
+Both modes still run authorized prompts and tools, including any side effects.
+To limit which prompts run, use `group_mention_only` and the allowlists.
+Commands, callbacks and private messages keep their existing behavior.
+
+In either quiet mode, the agent can return exactly `<<SILENT_ACK>>` to skip
+delivery. Surrounding whitespace is ignored. Add this instruction to your
+agent rules if desired. Set `group_media_error_notify` to `false` to log file
+download errors without posting them in groups. In `reply_only` mode messages
+that are not replies to this bot never generate download error notices.
+
 Media messages in groups also respect `group_mention_only`:
 
 - when `group_mention_only=false`: media is always processed in authorized groups (no mention required)
