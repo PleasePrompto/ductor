@@ -97,6 +97,7 @@ Changes take effect on the next CLI invocation (mtime-based cache invalidation, 
 | `heartbeat` | `HeartbeatConfig` | see below | Background heartbeat config |
 | `memory_flush` | `MemoryFlushConfig` | see below | Silent pre-compaction memory flush after streaming compact boundaries |
 | `memory_reflection` | `MemoryReflectionConfig` | see below | Optional periodic memory reflection hook |
+| `memory_guard` | `MemoryGuardConfig` | see below | Owner alerts and an optional byte limit for injected memory |
 | `memory_compaction` | `MemoryCompactionConfig` | see below | LLM-driven `MAINMEMORY.md` compaction policy |
 | `cleanup` | `CleanupConfig` | see below | Daily file-retention cleanup |
 | `webhooks` | `WebhookConfig` | see below | Webhook HTTP server config |
@@ -443,6 +444,20 @@ Runtime behavior:
 
 - implemented as a normal message hook, not as a background observer
 - complements the always-on `MAINMEMORY_REMINDER` hook rather than replacing it
+
+## `MemoryGuardConfig`
+
+Ductor checks `MAINMEMORY.md` on each fresh chat session, including sessions
+that never reach a provider compaction boundary. Once the file exceeds
+`warn_bytes` (default 65,536), Ductor logs a warning and privately notifies
+the first Telegram operator (or first user in `allowed_user_ids` when no
+operators are configured) at most once per agent every
+24 hours. Only the file size is included. The timestamp is saved in
+`memory_warning.json` across restarts.
+
+Set `max_inject_bytes` to cap the UTF-8 copy sent to the CLI. The original
+file and `/memory` remain intact. Zero disables each limit independently.
+By default the copy is unlimited. Restart Ductor after changing these values.
 
 ## `MemoryCompactionConfig`
 

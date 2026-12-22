@@ -132,6 +132,7 @@ async def run_startup(bot: TelegramBot) -> None:
     if bot._orchestrator is None:
         await _run_primary_startup(bot)
 
+    bot._orch.memory_guard.notify = bot.notification_service.notify
     me = await bot.bot_instance.get_me()
     bot._bot_id = me.id
     bot._bot_username = (me.username or "").lower()

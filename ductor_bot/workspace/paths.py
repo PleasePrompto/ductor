@@ -136,6 +136,10 @@ class DuctorPaths:
         return self.ductor_home / ".env"
 
     @property
+    def memory_warning_path(self) -> Path:
+        return self.ductor_home / "memory_warning.json"
+
+    @property
     def mainmemory_path(self) -> Path:
         return self.memory_system_dir / "MAINMEMORY.md"
 

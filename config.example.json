@@ -87,6 +87,10 @@
             }
         ]
     },
+    "memory_guard": {
+        "warn_bytes": 65536,
+        "max_inject_bytes": 0
+    },
     "cleanup": {
         "enabled": true,
         "media_files_days": 30,

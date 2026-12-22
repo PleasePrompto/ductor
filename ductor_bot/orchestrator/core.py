@@ -58,6 +58,7 @@ from ductor_bot.orchestrator.hooks import (
     build_memory_reflection_hook,
 )
 from ductor_bot.orchestrator.memory_flush import MemoryFlusher
+from ductor_bot.orchestrator.memory_guard import MemoryGuard
 from ductor_bot.orchestrator.observers import ObserverManager
 from ductor_bot.orchestrator.providers import ProviderManager
 from ductor_bot.orchestrator.registry import CommandRegistry, OrchestratorResult
@@ -195,6 +196,7 @@ class Orchestrator:
         )
         self._api_stop: Callable[[], Awaitable[None]] | None = None
         self._inflight_tracker = InflightTracker(paths.inflight_turns_path)
+        self.memory_guard = MemoryGuard(paths)
         self._memory_flusher: MemoryFlusher | None = (
             MemoryFlusher(
                 config.memory_flush,

@@ -96,6 +96,7 @@ interrupted_body = "A task was interrupted during restart.\n`{preview}`\nPlease 
 # -- Memory --------------------------------------------------------------------
 
 [memory]
+size_warning = "MAINMEMORY.md has reached {size} bytes. Consider condensing older entries."
 header = "**Main Memory**"
 empty = "Empty. The agent will build memory as you interact."
 empty_tip = "*Tip: Ask your agent to \"remember\" something to get started.*"

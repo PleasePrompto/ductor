@@ -95,6 +95,7 @@ interrupted_body = "Een taak werd onderbroken tijdens de herstart.\n`{preview}`\
 # -- Geheugen ----------------------------------------------------------------------
 
 [memory]
+size_warning = "MAINMEMORY.md is {size} bytes groot. Overweeg oudere notities in te korten."
 header = "**Hoofdgeheugen**"
 empty = "Leeg. De agent bouwt zijn geheugen op terwijl jullie samenwerken."
 empty_tip = "*Tip: Vraag je agent om iets te \"onthouden\" om te beginnen.*"

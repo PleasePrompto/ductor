@@ -154,6 +154,13 @@ class CleanupConfig(BaseModel):
         super().__init__(**data)
 
 
+class MemoryGuardConfig(BaseModel):
+    """Independent byte limits for memory on fresh sessions. Zero disables a limit."""
+
+    warn_bytes: int = Field(default=64 * 1024, ge=0)
+    max_inject_bytes: int = Field(default=0, ge=0)
+
+
 class MemoryFlushConfig(BaseModel):
     """Settings for the pre-compaction silent memory flush (#77)."""
 
@@ -449,6 +456,7 @@ class AgentConfig(BaseModel):
     docker: DockerConfig = Field(default_factory=DockerConfig)
     heartbeat: HeartbeatConfig = Field(default_factory=HeartbeatConfig)
     cleanup: CleanupConfig = Field(default_factory=CleanupConfig)
+    memory_guard: MemoryGuardConfig = Field(default_factory=MemoryGuardConfig)
     memory_flush: MemoryFlushConfig = Field(default_factory=MemoryFlushConfig)
     memory_reflection: MemoryReflectionConfig = Field(default_factory=MemoryReflectionConfig)
     memory_compaction: MemoryCompactionConfig = Field(default_factory=MemoryCompactionConfig)

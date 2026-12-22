@@ -95,6 +95,7 @@ interrupted_body = "Eine Aufgabe wurde beim Neustart unterbrochen.\n`{preview}`\
 # -- Speicher ------------------------------------------------------------------
 
 [memory]
+size_warning = "MAINMEMORY.md ist {size} Byte groß. Prüfe, ob du ältere Einträge kürzen kannst."
 header = "**Hauptspeicher**"
 empty = "Leer. Der Agent baut sein Gedächtnis auf, während ihr zusammenarbeitet."
 empty_tip = "*Tipp: Sag deinem Agent, er soll sich etwas \"merken\", um loszulegen.*"

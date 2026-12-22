@@ -95,6 +95,7 @@ interrupted_body = "Uma tarefa foi interrompida durante a reinicialização.\n`{
 # -- Memória -------------------------------------------------------------------
 
 [memory]
+size_warning = "MAINMEMORY.md atingiu {size} bytes. Considere resumir as entradas antigas."
 header = "**Memória Principal**"
 empty = "Vazia. O agente vai construir a memória conforme vocês interagem."
 empty_tip = "*Dica: Peça ao seu agente para \"lembrar\" algo para começar.*"
