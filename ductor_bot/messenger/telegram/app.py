@@ -51,6 +51,7 @@ from ductor_bot.messenger.telegram.handlers import (
 )
 from ductor_bot.messenger.telegram.managed_browser import PREFIX as MANAGED_PREFIX
 from ductor_bot.messenger.telegram.managed_browser import ManagedBrowser
+from ductor_bot.messenger.telegram.managed_topics import ManagedTopicMiddleware
 from ductor_bot.messenger.telegram.media import (
     has_media,
     is_command_for_others,
@@ -84,6 +85,7 @@ from ductor_bot.messenger.telegram.middleware import (
 )
 from ductor_bot.messenger.telegram.permissions import can_maintain, is_maintenance_command
 from ductor_bot.messenger.telegram.polling import TelegramSession
+from ductor_bot.messenger.telegram.projects import ProjectMiddleware
 from ductor_bot.messenger.telegram.rich_message import rich_message_to_text
 from ductor_bot.messenger.telegram.sender import SendRichOpts, send_rich
 from ductor_bot.messenger.telegram.sender import (
@@ -170,7 +172,9 @@ class TelegramBot:
 
         self._bot = Bot(
             token=config.telegram_token,
-            session=TelegramSession(),
+            session=TelegramSession(
+                managed_groups=frozenset(topic.chat_id for topic in config.managed_topics)
+            ),
             default=DefaultBotProperties(parse_mode=ParseMode.HTML),
         )
         self._notification_service: NotificationService = TelegramNotificationService(
@@ -188,12 +192,9 @@ class TelegramBot:
         self._group_audit_task: asyncio.Task[None] | None = None
         self._progress_task: asyncio.Task[None] | None = None
 
-        allowed = set(config.allowed_user_ids)
-        allowed_groups = set(config.allowed_group_ids)
-        allowed_channels = set(config.allowed_channel_ids)
-        self._allowed_users = allowed
-        self._allowed_groups = allowed_groups
-        self._allowed_channels = allowed_channels
+        self._allowed_users = set(config.allowed_user_ids)
+        self._allowed_groups = set(config.allowed_group_ids)
+        self._allowed_channels = set(config.allowed_channel_ids)
         self._chat_tracker: ChatTracker | None = None  # set in _on_startup
         self._topic_names = TopicNameCache()
         self._lock_pool = lock_pool or LockPool()
@@ -213,11 +214,10 @@ class TelegramBot:
         self._sequential.set_abort_handler(self._on_abort)
         self._sequential.set_abort_all_handler(self._on_abort_all)
         self._sequential.set_quick_command_handler(self._on_quick_command)
-        on_rejected = self._on_group_rejected
         auth = AuthMiddleware(
-            allowed,
-            allowed_group_ids=allowed_groups,
-            on_rejected=on_rejected,
+            self._allowed_users,
+            allowed_group_ids=self._allowed_groups,
+            on_rejected=self._on_group_rejected,
             operator_ids=frozenset(config.telegram_operator_ids),
         )
 
@@ -225,11 +225,18 @@ class TelegramBot:
             return await self._orch.switch_claude_account(alias)
 
         self._accounts = AccountMiddleware(config, agent_name, switch_account)
+        if config.managed_topics:
+            topics = ManagedTopicMiddleware(config, self._bot, self._is_addressed)
+            self._router.message.outer_middleware(topics)
+            self._router.callback_query.outer_middleware(topics)
         self._router.message.outer_middleware(auth)
         self._router.message.outer_middleware(self._accounts)
         self._router.message.outer_middleware(self._sequential)
         self._router.callback_query.outer_middleware(auth)
         self._router.callback_query.outer_middleware(self._accounts)
+        projects = ProjectMiddleware(self)
+        self._router.message.outer_middleware(projects)
+        self._router.callback_query.outer_middleware(projects)
 
         self._register_handlers()
         self._register_member_handlers()
@@ -1001,18 +1008,7 @@ class TelegramBot:
         ]
 
         if len(providers) == 1:
-            p = next(iter(providers))
-            if p == "claude":
-                lines.append(t("session_help.claude_single"))
-                lines.append(t("session_help.claude_model"))
-            elif p == "codex":
-                lines.append(t("session_help.codex_single"))
-            elif p == "grok":
-                lines.append(t("session_help.grok_single"))
-                lines.append(t("session_help.grok_model"))
-            else:
-                lines.append(t("session_help.gemini_single"))
-                lines.append(t("session_help.gemini_model"))
+            lines.extend(self._single_provider_help_lines(next(iter(providers))))
         else:
             lines.append(t("session_help.default_provider"))
             if "claude" in providers:
@@ -1023,6 +1019,8 @@ class TelegramBot:
                 lines.append(t("session_help.gemini_multi"))
             if "grok" in providers:
                 lines.append(t("session_help.grok_multi"))
+            if "opencode" in providers:
+                lines.append(t("session_help.opencode_multi"))
             lines.append(t("session_help.explicit"))
 
         lines += [
@@ -1036,6 +1034,18 @@ class TelegramBot:
         ]
 
         return fmt(t("session_help.header"), SEP, "\n".join(lines))
+
+    def _single_provider_help_lines(self, provider: str) -> list[str]:
+        """Build session-help lines for a single authenticated provider."""
+        if provider == "claude":
+            return [t("session_help.claude_single"), t("session_help.claude_model")]
+        if provider == "codex":
+            return [t("session_help.codex_single")]
+        if provider == "grok":
+            return [t("session_help.grok_single"), t("session_help.grok_model")]
+        if provider == "opencode":
+            return [t("session_help.opencode_single")]
+        return [t("session_help.gemini_single"), t("session_help.gemini_model")]
 
     async def _on_session(self, message: Message) -> None:
         """Handle /session: submit a named background session."""
@@ -1064,7 +1074,7 @@ class TelegramBot:
         provider_override: str | None = None
         model_override: str | None = None
         session_followup: str | None = None
-        directive_match = re.match(r"@([a-zA-Z][a-zA-Z0-9_.-]*)\s+", prompt)
+        directive_match = re.match(r"@([a-zA-Z][a-zA-Z0-9_.:/\-]*)\s+", prompt)
         if directive_match:
             key = directive_match.group(1).lower()
             rest = prompt[directive_match.end() :]
@@ -1074,8 +1084,8 @@ class TelegramBot:
                 provider_override, model_override = resolved[0], resolved[1] or None
                 prompt = rest
                 # If key was a provider name, check for optional model after it
-                if key in ("claude", "codex", "gemini", "antigravity", "grok"):
-                    model_match = re.match(r"([a-zA-Z][a-zA-Z0-9_.-]*)\s+", prompt)
+                if key in ("claude", "codex", "gemini", "antigravity", "grok", "opencode"):
+                    model_match = re.match(r"([a-zA-Z][a-zA-Z0-9_.:/-]*)\s+", prompt)
                     if model_match:
                         candidate = model_match.group(1).lower()
                         if self._orch.is_known_model(candidate):
@@ -1123,7 +1133,9 @@ class TelegramBot:
                     "gemini": "Gemini",
                     "antigravity": "Antigravity",
                     "grok": "Grok Build",
+                    "opencode": "OpenCode",
                 }.get(provider, provider)
+
                 model_info = f" ({model})" if model else ""
                 await send_rich(
                     self._bot,

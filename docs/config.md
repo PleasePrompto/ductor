@@ -8,6 +8,21 @@ Seed source: `<repo>/config.example.json` (source checkout) or packaged fallback
 
 Primary path: `ductor onboarding` (interactive wizard) writes `config.json` with user-provided values merged into `AgentConfig` defaults.
 
+## Use a local model through Codex
+
+First make sure the Codex CLI can run your model with your existing provider settings. ductor uses that CLI configuration. It does not configure or start a model server.
+
+```json
+{
+  "provider": "codex",
+  "model": "local-dev",
+  "codex_local_models": {"local-dev": "lab/llama:8b"}
+}
+```
+
+Replace the example model ID with the one your local provider expects. Restart ductor, then pick the alias under `/model` → Codex. The same alias works in tasks and as `@local-dev`. Use up to 20 short lowercase aliases starting with `local-`. Aliases keep slashes and tags out of Telegram callbacks. ductor sends the mapped ID to Codex without a cloud reasoning preset. The endpoint and data handling depend on your Codex settings.
+
+
 ## Load & Merge Behavior
 
 Config is merged in two places:
@@ -147,11 +162,14 @@ workspace (`resolve_project_root` in `workspace/project_roots.py`, wired through
 `Orchestrator._resolve_request_working_dir` and applied at the single
 `CLIService._make_cli` choke point).
 
-Keys are tried in priority order; the first that maps to an existing directory wins:
+Keys are checked in this order.
 
-1. the human-readable topic name (as shown in Telegram),
-2. `"<chat_id>:<topic_id>"` (disambiguates equal topic ids across chats),
-3. `"<topic_id>"` (plain topic id).
+1. `"<chat_id>:<topic_id>"` identifies a topic in exactly one group.
+2. `"<topic_id>"` applies across groups.
+3. A topic name matches when neither ID key is configured.
+
+Missing directories do not redirect a configured topic to another named project.
+Numeric names cannot claim another topic's ID mapping.
 
 ```json
 {
@@ -211,6 +229,29 @@ concurrent edits while syncing. Ductor checks both branch tips again and allows
 only fast-forward updates. After an interrupted operation, check both branches
 before retrying.
 
+### `project_picker_enabled`
+
+Enable this optional setting alongside [Telegram operator mode](modules/operators.md)
+and `project_roots` on a host installation. Add trusted, absolute directories
+under short descriptive labels such as `backend`. Labels may contain letters,
+numbers, spaces, dots, underscores and hyphens, up to 48 characters. They are
+visible to everyone in the group. Symlinked paths are excluded. Only add
+repositories whose code and CLI settings you trust with the bot's permissions.
+
+An allowed forum topic uses its exact chat and topic mapping if configured.
+Otherwise the first ordinary request opens a project picker. Topic names never
+select a project in this mode. The bot holds the latest request in memory for
+two minutes. Only the operator who requested the menu can choose. The request
+then runs once. Opening `/repo` or `/folder` replaces any pending request and
+lets the operator switch projects without starting a turn.
+
+Choices persist under `config/topic_projects/` by numeric chat and topic ID.
+Changing directories starts fresh provider sessions only for that topic. If
+a directory moves, becomes unavailable or is removed from the catalogue,
+select again. The shared workspace is also an explicit choice. General, private
+chats and managed guest groups never receive a project binding. Restart after
+changing `project_picker_enabled`.
+
 ## `MatrixConfig`
 
 | Field | Type | Default | Notes |
@@ -240,6 +281,7 @@ Notes:
 | `gemini` | `list[str]` | `[]` | Extra args appended to Gemini CLI command |
 | `antigravity` | `list[str]` | `[]` | Extra args appended to Antigravity (`agy`) CLI command |
 | `grok` | `list[str]` | `[]` | Extra args appended to Grok Build (`grok`) CLI command |
+| `opencode` | `list[str]` | `[]` | Extra args appended to opencode CLI command |
 
 Used by `CLIServiceConfig` for main-chat calls.
 
@@ -380,6 +422,7 @@ Behavior notes:
 | `image_name` | `str` | `"ductor-sandbox"` | Docker image name |
 | `container_name` | `str` | `"ductor-sandbox"` | Docker container name |
 | `auto_build` | `bool` | `true` | Build image automatically when missing |
+| `mount_opencode_home` | `bool` | `false` | Share existing OpenCode config and data directories with the sandbox, including credentials. |
 | `mount_grok_home` | `bool` | `false` | Share the existing host Grok login directory with the container. |
 | `mount_host_cache` | `bool` | `false` | Mount host `~/.cache` into container (see below) |
 | `mounts` | `list[str]` | `[]` | Extra host directories mounted into sandbox (`/mnt/...`) |
@@ -642,6 +685,7 @@ Runtime note (`Orchestrator._start_api_server` + `ApiServer._authenticate`):
 | `codex` | `bool` | `true` | Include `~/.codex/skills` (or `$CODEX_HOME/skills`) in cross-tool sync |
 | `gemini` | `bool` | `true` | Include `~/.gemini/skills` in cross-tool sync |
 | `grok` | `bool` | `true` | Include `~/.grok/skills` in cross-tool sync |
+| `opencode` | `bool` | `true` | Include `~/.config/opencode/skills` in cross-tool sync |
 
 Toggles are read live from `config.json` on each skill-sync tick (independent of `ConfigReloader`), so changes take effect within one sync interval without restart. A disabled provider is dropped from the sync, so its skill dir is neither linked into nor used as a source; existing ductor-created links are not actively removed (cleared on shutdown cleanup or manually).
 
@@ -691,11 +735,13 @@ Restart classification is computed from `AgentConfig` top-level schema fields.
   because `agy` model selection is not reliable there; discovered display names
   are still known to directives and API provider metadata.
 - Grok Build models have a hardcoded fallback list (`grok-4.5`, `grok-composer-2.5-fast`) and refresh from `grok models` at startup (discovery order preserved). The Telegram `/model` selector shows the discovery-ordered IDs via `get_grok_models_ordered()`.
+- OpenCode model IDs always take the `<provider>/<model>` form and depend on the providers configured in opencode; they refresh from `opencode models` at startup. There is no hardcoded fallback list.
 - Provider resolution (`provider_for(model_id)`):
   - Claude when in `CLAUDE_MODELS` or when model looks like `claude-*`,
   - Gemini when in aliases/discovered set or when model looks like `gemini-*`/`auto-gemini-*`,
   - Antigravity when in the built-in/discovered set or when model looks like `antigravity-*`,
   - Grok when in `GROK_MODELS`/discovered set or when model looks like `grok-*`,
+  - OpenCode when the model ID contains a `/` (the `<provider>/<model>` separator, which no other provider uses),
   - otherwise Codex.
 
 ## Timezone Resolution
@@ -774,9 +820,21 @@ Behavior:
 - refreshed hourly in background,
 - refresh callback updates the runtime Grok model registry (`set_grok_models(...)`), preserving discovery order for the `/model` selector.
 
+## OpenCode Model Cache
+
+Path: `~/.ductor/config/opencode_models.json` (per-agent home).
+
+Behavior:
+
+- loaded at orchestrator startup (`OpencodeCacheObserver.start()`),
+- startup load uses cached data when fresh and refreshes only when stale/missing,
+- refreshed hourly in background,
+- refresh callback updates the runtime opencode model registry (`set_opencode_models(...)`), preserving discovery order for the `/model` selector,
+- no hardcoded fallback list: available models depend on the providers configured in opencode.
+
 ## Model-cache observer gating
 
-The Gemini, Antigravity, Grok, and Codex cache observers are only created for providers found by the startup auth detection (`installed_providers`), which is fallback-aware (e.g. finds a Gemini CLI under NVM that a plain PATH lookup would miss). A provider whose CLI is not detected gets no cache observer at all.
+The Gemini, Antigravity, Grok, OpenCode, and Codex cache observers are only created for providers found by the startup auth detection (`installed_providers`), which is fallback-aware (e.g. finds a Gemini CLI under NVM that a plain PATH lookup would miss). A provider whose CLI is not detected gets no cache observer at all.
 
 ## `agents.json` (Multi-Agent Registry)
 

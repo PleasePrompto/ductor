@@ -2,6 +2,17 @@
 
 # -- Session management -------------------------------------------------------
 
+[project]
+choose = "为此话题选择项目。更换目录后，所有提供商都将开始新会话。"
+workspace = "共享工作区"
+busy = "代理正忙，请稍后重试。"
+expired = "选择已过期。请重新打开 /repo。"
+failed = "项目不可用。请使用 /repo 重新选择。"
+selected = "此话题已选择 {name}。"
+
+[managed_topic]
+unavailable = "此话题暂时不可用，请稍后重试。"
+
 [account]
 current = "当前 Claude 账号为 {alias}。请选择主机器人后续请求使用的账号。"
 selected = "新的 Claude 请求将使用 {alias}。"
@@ -245,6 +256,8 @@ select_claude = "选择 Claude 模型："
 select_gemini = "选择 Gemini 模型："
 select_codex = "选择 Codex 模型："
 select_antigravity = "选择 Antigravity 模型："
+select_opencode = "选择 OpenCode 模型："
+no_opencode = "尚未发现 OpenCode 模型。"
 select_grok = "选择 Grok Build 模型："
 no_codex = "没有可用的 Codex 模型。"
 no_gemini = "未能从本地 Gemini CLI 文件发现模型。"
@@ -444,12 +457,14 @@ default_provider = "`/session <提示>` — 默认提供商"
 claude_single = "`/session <提示>` — 在 Claude 上运行"
 claude_model = "`/session @opus <提示>` — 指定模型"
 codex_single = "`/session <提示>` — 在 Codex 上运行"
+opencode_single = "`/session <提示>` — 在 OpenCode 上运行"
 grok_single = "`/session <提示>` — 在 Grok Build 上运行"
 gemini_single = "`/session <提示>` — 在 Gemini 上运行"
 gemini_model = "`/session @flash <提示>` — 指定模型"
 grok_model = "`/session @grok-4.5 <提示>` — 指定模型"
 claude_multi = "`/session @opus <提示>` — Claude（opus）"
 codex_multi = "`/session @codex <提示>` — Codex"
+opencode_multi = "`/session @opencode <提示>` — OpenCode"
 grok_multi = "`/session @grok <提示>` — Grok Build"
 gemini_multi = "`/session @flash <提示>` — Gemini（flash）"
 explicit = "`/session @provider model <提示>` — 明确指定提供商和模型"

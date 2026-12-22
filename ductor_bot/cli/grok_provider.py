@@ -230,7 +230,7 @@ async def _grok_line_handler(line: str) -> AsyncGenerator[StreamEvent, None]:
 def _log_cmd(cmd: list[str], *, streaming: bool = False) -> None:
     """Log the Grok CLI command with truncated long values (no redaction)."""
     kind = "stream cmd" if streaming else "cmd"
-    logger.info("Grok %s: %s", kind, format_cli_cmd(cmd, redact=False, opt_prefix="-"))
+    logger.info("Grok %s: %s", kind, format_cli_cmd(cmd, opt_prefix="-"))
 
 
 def _parse_response(stdout: bytes, stderr: bytes, returncode: int | None) -> CLIResponse:

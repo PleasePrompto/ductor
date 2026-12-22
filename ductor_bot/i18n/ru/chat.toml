@@ -3,6 +3,17 @@
 
 # -- Управление сессиями -------------------------------------------------------
 
+[project]
+choose = "Выберите проект для этой темы. При смене папки начнутся новые сеансы всех провайдеров."
+workspace = "Общее рабочее пространство"
+busy = "Агент занят. Повторите попытку позже."
+expired = "Время выбора истекло. Откройте /repo снова."
+failed = "Проект недоступен. Выберите другой через /repo."
+selected = "Проект этой темы: {name}."
+
+[managed_topic]
+unavailable = "Тема временно недоступна. Попробуйте позже."
+
 [account]
 current = "Текущий аккаунт Claude: {alias}. Выберите аккаунт для следующих запросов основного бота."
 selected = "Новые запросы Claude будут использовать {alias}."
@@ -245,8 +256,10 @@ select_gemini = "Выбери модель Gemini:"
 select_codex = "Выбери модель Codex:"
 select_antigravity = "Выбери модель Antigravity:"
 select_grok = "Выбери модель Grok Build:"
+select_opencode = "Выбери модель OpenCode:"
 no_codex = "Нет доступных моделей Codex."
 no_gemini = "Модели Gemini не обнаружены в локальных файлах CLI."
+no_opencode = "Модели OpenCode ещё не обнаружены."
 thinking_level = "Уровень reasoning для {model}:"
 unknown_action = "Неизвестное действие."
 btn_back = "<< Назад"
@@ -447,12 +460,14 @@ claude_single = "`/session <промпт>` — на Claude"
 claude_model = "`/session @opus <промпт>` — конкретная модель"
 codex_single = "`/session <промпт>` — на Codex"
 grok_single = "`/session <промпт>` — на Grok Build"
+opencode_single = "`/session <промпт>` — на OpenCode"
 gemini_single = "`/session <промпт>` — на Gemini"
 gemini_model = "`/session @flash <промпт>` — конкретная модель"
 grok_model = "`/session @grok-4.5 <промпт>` — конкретная модель"
 claude_multi = "`/session @opus <промпт>` — Claude (opus)"
 codex_multi = "`/session @codex <промпт>` — Codex"
 grok_multi = "`/session @grok <промпт>` — Grok Build"
+opencode_multi = "`/session @opencode <промпт>` — OpenCode"
 gemini_multi = "`/session @flash <промпт>` — Gemini (flash)"
 explicit = "`/session @provider model <промпт>` — явно"
 

@@ -75,6 +75,13 @@ def _safe_root(root: Path, paths: DuctorPaths) -> bool:
     )
 
 
+def _has_authorization_file(root: Path, config: AgentConfig) -> bool:
+    return any(
+        project.auth_file and project.auth_file.is_relative_to(root)
+        for project in config.file_git_projects
+    )
+
+
 def project_roots(config: AgentConfig, paths: DuctorPaths) -> tuple[Path, ...]:
     """Never infer authority to manage the host from file_access=all."""
     if sys.platform != "linux" or not config.file_management_enabled:
@@ -83,7 +90,7 @@ def project_roots(config: AgentConfig, paths: DuctorPaths) -> tuple[Path, ...]:
     for value in dict.fromkeys(config.project_roots.values()):
         try:
             root = Path(value).expanduser()
-            if not _safe_root(root, paths):
+            if not _safe_root(root, paths) or _has_authorization_file(root, config):
                 continue
             if config.file_access == "home" and not root.is_relative_to(Path.home()):
                 continue

@@ -200,7 +200,7 @@ class DockerManager:
                 f"[bold cyan]Building sandbox image '{image}'...[/bold cyan]\n"
                 "[dim]  Downloading Debian bookworm + Node.js 26 base image\n"
                 "  Installing Python, build tools, Git\n"
-                f"  Installing Claude, Codex, Gemini, and Grok CLIs{extras_msg}\n"
+                f"  Installing Claude, Codex, Gemini, Grok and OpenCode CLIs{extras_msg}\n"
                 "  This may take a few minutes on first run...[/dim]"
             )
             if not await self._build_image(image):
@@ -329,6 +329,13 @@ class DockerManager:
             (home / ".codex", f"{container_home}/.codex", "rw"),
             (home / ".gemini", f"{container_home}/.gemini", "rw"),
         ]
+        if self._config.mount_opencode_home:
+            for variable, default in (
+                ("XDG_CONFIG_HOME", ".config"),
+                ("XDG_DATA_HOME", ".local/share"),
+            ):
+                source = Path(os.environ.get(variable, home / default)) / "opencode"
+                auth_dirs.append((source, f"{container_home}/{default}/opencode", "rw"))
         if self._config.mount_grok_home:
             auth_dirs.append((home / ".grok", f"{container_home}/.grok", "rw"))
 

@@ -112,9 +112,11 @@ class CLIServiceConfig:
     docker_container: str = ""
     claude_cli_parameters: tuple[str, ...] = ()
     codex_cli_parameters: tuple[str, ...] = ()
+    codex_local_models: tuple[tuple[str, str], ...] = ()
     gemini_cli_parameters: tuple[str, ...] = ()
     antigravity_cli_parameters: tuple[str, ...] = ()
     grok_cli_parameters: tuple[str, ...] = ()
+    opencode_cli_parameters: tuple[str, ...] = ()
     agent_name: str = "main"
     interagent_port: int = 8799
     # External transcription hooks (#66) — empty strings keep built-in strategies.
@@ -132,6 +134,8 @@ class CLIServiceConfig:
             return list(self.antigravity_cli_parameters)
         if provider == "grok":
             return list(self.grok_cli_parameters)
+        if provider == "opencode":
+            return list(self.opencode_cli_parameters)
         return list(self.claude_cli_parameters)
 
 
@@ -379,6 +383,11 @@ class CLIService:
         # Per-turn effort: request override wins, else the service default
         # (mirrors model_override or default_model).
         effort = request.effort_override or self._config.reasoning_effort
+
+        if provider == "codex" and self._config.codex_local_models:
+            local = dict(self._config.codex_local_models).get(model)
+            if local:
+                model, effort = local, ""
 
         # Per-request working dir override (project_roots). Skipped in Docker
         # mode: docker_wrap maps cwd into the container via relative_to() and

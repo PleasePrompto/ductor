@@ -128,3 +128,26 @@ def test_ineligible_trees_and_large_files_are_refused(tmp_path: Path) -> None:
     (project / ".git").mkdir()
     with pytest.raises(managed.ManagedFileError):
         managed.manifest(tmp_path, managed.inspect(tmp_path, project), (tmp_path,))
+
+
+def test_git_credentials_are_not_inside_any_browsable_project(tmp_path: Path) -> None:
+    from ductor_bot.files.managed_git import GitProject
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    other = tmp_path / "other"
+    other.mkdir()
+    project = GitProject(
+        root=repo,
+        url="https://example.test/repo.git",
+        branch="main",
+        auth_file=other / "credentials",
+    )
+    config = AgentConfig(
+        telegram_operator_ids=[42],
+        allowed_user_ids=[42],
+        file_management_enabled=True,
+        file_git_projects=[project],
+        project_roots={"a": str(repo), "b": str(other)},
+    )
+    assert managed.project_roots(config, DuctorPaths(ductor_home=tmp_path / "home")) == (repo,)

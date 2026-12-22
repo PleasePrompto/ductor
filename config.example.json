@@ -3,6 +3,7 @@
     "log_level": "INFO",
     "provider": "claude",
     "model": "sonnet",
+    "codex_local_models": {},
     "language": "en",
     "ductor_home": "~/.ductor",
     "user_timezone": "Europe/Berlin",
@@ -28,8 +29,12 @@
     "_comment_claude_accounts": "Optional alias to private Claude profile directory mapping. Set claude_account to the active alias. Requires Telegram operator mode.",
     "claude_accounts": {},
     "claude_account": "",
+    "_comment_managed_topics": "Optional Linux-only guest topics using dedicated service accounts. See docs/modules/operators.md before enabling.",
+    "managed_topics": [],
     "_comment_project_roots": "Per-topic working dirs. Key: topic name, '<chat_id>:<topic_id>', or '<topic_id>'; value: directory path (~ expanded). Example: {\"my-project\": \"~/code/my-project\"}. Ignored in Docker mode and for named sessions.",
     "project_roots": {},
+    "_comment_project_picker": "Opt in to operator-only Telegram topic project selection with /repo or /folder. Requires project_roots and explicit operator IDs.",
+    "project_picker_enabled": false,
     "gemini_api_key": "null",
     "transport": "telegram",
     "transports": ["telegram"],
@@ -75,6 +80,7 @@
         "auto_build": true,
         "mount_host_cache": false,
         "mount_grok_home": false,
+        "mount_opencode_home": false,
         "mounts": ["/home/you/projects"],
         "published_ports": [],
         "extras": ["ffmpeg", "pandoc", "matplotlib", "pandas"]
@@ -131,7 +137,8 @@
         "codex": [],
         "gemini": [],
         "antigravity": [],
-        "grok": []
+        "grok": [],
+        "opencode": []
     },
     "image": {"max_dimension": 2000, "output_format": "webp", "quality": 85},
     "scene": {"seen_reaction": false, "status_reaction": true, "technical_footer": false},

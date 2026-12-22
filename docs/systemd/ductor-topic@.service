@@ -1,0 +1,41 @@
+[Unit]
+Description=Restricted Ductor Telegram worker for %i
+After=network-online.target
+
+[Service]
+Type=exec
+User=dt-%i
+Group=dt-%i
+RuntimeDirectory=ductor-topic-dt-%i
+RuntimeDirectoryMode=0750
+StateDirectory=dt-%i
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/dt-%i
+ExecStart=/usr/bin/python3 -I -m ductor_bot.topic_worker --bot-user ductor --claude /usr/local/bin/claude
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectHome=yes
+ProtectSystem=strict
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+InaccessiblePaths=-/srv -/opt -/mnt -/media -/var/log -/var/backups -/etc/ductor -/var/lib/ductor -/run/ductor
+IPAddressDeny=localhost link-local
+TasksMax=96
+MemoryMax=1G
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

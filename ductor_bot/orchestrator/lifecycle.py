@@ -53,7 +53,9 @@ async def create_orchestrator(
         if container:
             docker_container = container
         else:
-            logger.warning("Docker enabled but setup failed; running on host")
+            raise RuntimeError(
+                "Docker is enabled but unavailable. Check the sandbox and restart ductor."
+            )
 
     if docker_container:
         await asyncio.to_thread(_docker_skill_resync, paths)
@@ -102,6 +104,7 @@ async def create_orchestrator(
         on_gemini_refresh=orch._providers.on_gemini_models_refresh,
         on_antigravity_refresh=orch._providers.on_antigravity_models_refresh,
         on_grok_refresh=orch._providers.on_grok_models_refresh,
+        on_opencode_refresh=orch._providers.on_opencode_models_refresh,
     )
     orch._observers.init_task_observers(
         cron_manager=orch._cron_manager,
@@ -181,15 +184,14 @@ async def start_api_server(
 
 
 async def ensure_docker(orch: Orchestrator) -> None:
-    """Health-check Docker before CLI calls; auto-recover or fall back."""
+    """Check Docker before CLI calls and keep the sandbox mandatory during recovery."""
     if not orch._docker:
         return
     container = await orch._docker.ensure_running()
     if container:
         orch._cli_service.update_docker_container(container)
-    elif orch._cli_service._config.docker_container:
-        logger.warning("Docker recovery failed, falling back to host execution")
-        orch._cli_service.update_docker_container("")
+    else:
+        raise RuntimeError("Docker sandbox unavailable. Refusing host execution.")
 
 
 async def shutdown(orch: Orchestrator) -> None:

@@ -51,6 +51,7 @@ class DockerConfig(BaseModel):
     auto_build: bool = True
     mount_host_cache: bool = False
     mount_grok_home: bool = False
+    mount_opencode_home: bool = False
     mounts: list[str] = Field(default_factory=list)
     published_ports: list[str] = Field(default_factory=list)
     extras: list[str] = Field(default_factory=list)
@@ -222,6 +223,7 @@ class CLIParametersConfig(BaseModel):
     gemini: list[str] = Field(default_factory=list)
     antigravity: list[str] = Field(default_factory=list)
     grok: list[str] = Field(default_factory=list)
+    opencode: list[str] = Field(default_factory=list)
 
 
 class MatrixConfig(BaseModel):
@@ -424,6 +426,7 @@ class SkillSyncProviders(BaseModel):
     codex: bool = True
     gemini: bool = True
     grok: bool = True
+    opencode: bool = True
 
 
 class SkillsConfig(BaseModel):
@@ -438,12 +441,22 @@ class SkillsConfig(BaseModel):
     sync: SkillSyncProviders = Field(default_factory=SkillSyncProviders)
 
 
-class AgentConfig(BaseModel):
+class ManagedTopicConfig(BaseModel, extra="forbid"):
+    """One explicitly provisioned guest topic bound to a dedicated service account."""
+
+    chat_id: StrictInt = Field(lt=0)
+    topic_id: StrictInt = Field(gt=0)
+    system_user: str
+    allowed_user_ids: list[StrictInt] = Field(min_length=1)
+
+
+class AgentConfig(BaseModel, hide_input_in_errors=True):
     """Top-level configuration loaded from config.json."""
 
     log_level: str = "INFO"
     provider: str = "claude"
     model: str = "opus"
+    codex_local_models: dict[str, str] = Field(default_factory=dict, max_length=20)
     ductor_home: str = "~/.ductor"
     idle_timeout_minutes: int = 1440
     session_age_warning_hours: int = 12
@@ -460,6 +473,7 @@ class AgentConfig(BaseModel):
     cli_cwd: str | None = None
     # Per-topic project roots: topic name | "<topic_id>" | "<chat_id>:<topic_id>" -> path
     project_roots: dict[str, str] = Field(default_factory=dict)
+    project_picker_enabled: bool = False
     gemini_api_key: str | None = None
     streaming: StreamingConfig = Field(default_factory=StreamingConfig)
     docker: DockerConfig = Field(default_factory=DockerConfig)
@@ -497,10 +511,21 @@ class AgentConfig(BaseModel):
     file_git_projects: list[GitProject] = Field(default_factory=list)
     claude_accounts: dict[str, str] = Field(default_factory=dict)
     claude_account: str = ""
+    managed_topics: list[ManagedTopicConfig] = Field(default_factory=list)
     allowed_group_ids: list[int] = Field(default_factory=list)
     allowed_channel_ids: list[int] = Field(default_factory=list)
     matrix: MatrixConfig = Field(default_factory=MatrixConfig)
     slack: SlackConfig = Field(default_factory=SlackConfig)
+
+    @field_validator("codex_local_models")
+    @classmethod
+    def validate_codex_local_models(cls, aliases: dict[str, str]) -> dict[str, str]:
+        for alias, model in aliases.items():
+            if not re.fullmatch(r"local-[a-z0-9][a-z0-9._-]{0,32}", alias):
+                raise ValueError("Codex local aliases must start with local- and use lowercase IDs")
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,191}", model) or ".." in model:
+                raise ValueError("Provide a model ID, not options, a path or a command")
+        return aliases
 
     @field_validator("cli_cwd")
     @classmethod
@@ -593,7 +618,15 @@ class AgentConfig(BaseModel):
         ):
             msg = "Claude profiles require a configured claude_account and host execution"
             raise ValueError(msg)
-        if not (self.claude_accounts or self.file_management_enabled or self.telegram_operator_ids):
+        if self.project_picker_enabled and (not self.project_roots or self.docker.enabled):
+            raise ValueError("The topic project picker requires host project_roots")
+        if not (
+            self.project_picker_enabled
+            or self.managed_topics
+            or self.claude_accounts
+            or self.file_management_enabled
+            or self.telegram_operator_ids
+        ):
             return self
         if not self.telegram_operator_ids or any(uid <= 0 for uid in self.telegram_operator_ids):
             msg = "Host management requires explicit positive telegram_operator_ids"
@@ -604,6 +637,25 @@ class AgentConfig(BaseModel):
         if self.transports != ["telegram"] or self.api.enabled or self.webhooks.enabled:
             msg = "Operator mode requires Telegram only, with the direct API and webhooks disabled"
             raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _validate_managed_topics(self) -> AgentConfig:
+        from ductor_bot.topic_worker import distinct_uid
+
+        bindings: set[tuple[int, int]] = set()
+        uids: set[int] = set()
+        for topic in self.managed_topics:
+            if topic.chat_id not in self.allowed_group_ids:
+                raise ValueError("Managed topics require an explicitly allowed group")
+            if any(uid <= 0 or uid in self.allowed_user_ids for uid in topic.allowed_user_ids):
+                raise ValueError("Managed guest IDs must be positive and separate from operators")
+            binding = (topic.chat_id, topic.topic_id)
+            uid = distinct_uid(topic.system_user)
+            if binding in bindings or uid in uids:
+                raise ValueError("Managed topics require unique bindings and service accounts")
+            bindings.add(binding)
+            uids.add(uid)
         return self
 
     @property
@@ -734,6 +786,16 @@ _runtime_antigravity: list[frozenset[str]] = [frozenset()]
 _runtime_grok: list[frozenset[str]] = [frozenset()]
 _runtime_grok_ordered: list[tuple[str, ...]] = [()]
 
+# opencode model IDs take the "<provider>/<model>" form and depend on the
+# providers the user has configured; there is no stable hardcoded list.
+OPENCODE_MODELS_ORDERED: tuple[str, ...] = ()
+OPENCODE_MODELS: frozenset[str] = frozenset(OPENCODE_MODELS_ORDERED)
+
+_runtime_opencode: list[frozenset[str]] = [frozenset()]
+_runtime_opencode_ordered: list[tuple[str, ...]] = [()]
+_runtime_opencode_default: list[str] = [""]
+_runtime_opencode_recent: list[tuple[str, ...]] = [()]
+
 
 class ModelRegistry:
     """Provider resolution for models.
@@ -773,6 +835,10 @@ class ModelRegistry:
             return "antigravity"
         if model_id in GROK_MODELS or model_id in _runtime_grok[0] or model_id.startswith("grok-"):
             return "grok"
+        # opencode model IDs always carry a "/" (<provider>/<model>) separator,
+        # which no other provider's model IDs contain.
+        if "/" in model_id:
+            return "opencode"
         return "codex"
 
 
@@ -851,3 +917,59 @@ def reset_grok_models() -> None:
     """Clear runtime Grok models. For test teardown only."""
     _runtime_grok[0] = frozenset()
     _runtime_grok_ordered[0] = ()
+
+
+def get_opencode_models() -> frozenset[str]:
+    """Return dynamically discovered opencode models (may be empty)."""
+    return _runtime_opencode[0]
+
+
+def get_opencode_models_ordered() -> tuple[str, ...]:
+    """Return opencode models in discovery order (empty when unknown)."""
+    return _runtime_opencode_ordered[0]
+
+
+def get_opencode_default_model() -> str:
+    """Return the user's default opencode model (``""`` when unknown)."""
+    return _runtime_opencode_default[0]
+
+
+def get_opencode_recent_models() -> tuple[str, ...]:
+    """Return recently used opencode models, newest first (may be empty)."""
+    return _runtime_opencode_recent[0]
+
+
+def set_opencode_models(models: tuple[str, ...] | frozenset[str] | list[str]) -> None:
+    """Set runtime opencode models discovered from ``opencode models``.
+
+    Refuses to overwrite with an empty set to prevent cache wipe.
+    Preserves discovery order when a sequence is provided.
+    """
+    if not models:
+        return
+    if isinstance(models, frozenset):
+        ordered = tuple(sorted(models))
+    else:
+        ordered = tuple(dict.fromkeys(models))  # dedupe, keep order
+    if not ordered:
+        return
+    _runtime_opencode_ordered[0] = ordered
+    _runtime_opencode[0] = frozenset(ordered)
+
+
+def set_opencode_default_model(model: str) -> None:
+    """Set the user's default opencode model (empty string clears it)."""
+    _runtime_opencode_default[0] = model
+
+
+def set_opencode_recent_models(models: tuple[str, ...] | list[str]) -> None:
+    """Set recently used opencode models (empty tuple clears them)."""
+    _runtime_opencode_recent[0] = tuple(dict.fromkeys(models))
+
+
+def reset_opencode_models() -> None:
+    """Clear runtime opencode models. For test teardown only."""
+    _runtime_opencode[0] = frozenset()
+    _runtime_opencode_ordered[0] = ()
+    _runtime_opencode_default[0] = ""
+    _runtime_opencode_recent[0] = ()

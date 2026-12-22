@@ -54,6 +54,84 @@ The bot's workspace and memory remain shared across profiles. Treat all operator
 and both accounts as one trust domain. Start a fresh conversation with `/new`
 when switching to a profile without the previous CLI session.
 
+## Managed guest topics on Linux
+
+Give a Telegram forum topic a dedicated unprivileged Linux service account.
+The host bot accepts one plain-text question at a time for that topic. It sends
+the question over a local Unix socket to a separate, tool-free Claude Code
+process. Each request starts fresh. No Telegram token, bot environment, files,
+reply history or user-selected command line crosses this socket. The service
+account needs its own Claude login. Requests go to its provider and may incur
+usage charges.
+
+The entire group is reserved, including General. Only listed guests in an
+exactly matching forum topic can ask questions. Commands, media, callbacks,
+unlisted users, other topics and ordinary bot deliveries to that group ID are
+blocked. Other group members can still **read** Telegram group messages.
+Use separate groups where readership must differ. The normal mention setting
+still applies. Duplicate messages and requests while a topic is busy are dropped.
+Worker failure leaves the topic unavailable. No request runs as the bot user.
+
+### Provision the worker first
+
+1. Use a dedicated non-root system account for the bot, such as `ductor`.
+   Keep the bot home, credentials, workspaces and backups private. Use mode
+   `0700` for directories and `0600` for credentials. Store them outside the
+   worker's service home. If different users need different access, use
+   separate credentials.
+2. For a topic named `blue`, create a locked, non-login account `dt-blue`
+   with its own primary group `dt-blue` and home `/var/lib/dt-blue` at mode
+   `0700`. Give the worker no supplementary groups, capabilities, Docker
+   access or sudo privileges. Provision Claude Code OAuth directly as this
+   account in the private home. Do not copy the host bot's credentials.
+3. Install the same Ductor wheel and a trusted Claude Code binary in
+   root-controlled locations. The [systemd template](../systemd/ductor-topic@.service)
+   assumes `/usr/bin/python3 -I` can import the installed wheel and that the CLI
+   is at `/usr/local/bin/claude`. Adjust `ExecStart` for a dedicated root-owned
+   Python environment or other installation paths. The CLI must support
+   [safe mode and the tool controls](https://code.claude.com/docs/en/cli-reference).
+   Unsupported options cause requests to fail.
+4. Install the template as `/etc/systemd/system/ductor-topic@.service`.
+   Keep the service sandbox. Extend `InaccessiblePaths` for **every** local
+   secret, bot home, project, service socket and backup path outside the
+   protected directories. Check for access through alternate mounts. Enforce
+   an outbound firewall policy that permits only required provider traffic
+   and DNS. Deny host services, metadata services and private networks. The
+   template's IP rules alone do not provide this allowlist.
+5. Give the bot service the supplementary group `dt-blue` and restart it so
+   it can connect to `/run/ductor-topic-dt-blue/worker.sock`. Verify the unit
+   with `systemd-analyze verify /etc/systemd/system/ductor-topic@.service`.
+   Reload systemd, then enable and start `ductor-topic@blue.service`. Verify
+   the sandbox and denied paths on the deployment host before admitting guests.
+   Both ends check the peer UID via [SO_PEERCRED](https://man7.org/linux/man-pages/man7/unix.7.html).
+   The worker refuses to start if it can traverse the bot user's home.
+
+### Bind the existing forum topic
+
+Replace these example IDs with the operator, supergroup, topic and guest IDs.
+List a dedicated service account for each binding.
+
+```json
+{
+  "telegram_operator_ids": [1234],
+  "allowed_user_ids": [1234],
+  "allowed_group_ids": [-1001234567890],
+  "managed_topics": [
+    {
+      "chat_id": -1001234567890,
+      "topic_id": 7,
+      "system_user": "dt-blue",
+      "allowed_user_ids": [5678]
+    }
+  ]
+}
+```
+
+Restart the bot after editing the bindings. Keep guest IDs out of the host and
+sub-agent allowlists. To retire a binding, remove it and any unused group access,
+restart the bot and stop the corresponding worker service. Ductor does not
+create or delete Linux accounts, Telegram topics or service data.
+
 ## Private Telegram file management
 
 Open **Files** in the main menu or send `/files`. The previous `/showfiles`
@@ -100,3 +178,12 @@ and backups containing public material.
   configured roots cannot be moved, copied or trashed.
 - Archives are treated as documents. No automatic extraction or replacement
   takes place. Linux must support `renameat2(RENAME_NOREPLACE)`.
+
+### Reviewing a Git update
+
+For a project with an exact [Git allowlist entry](../config.md#file_git_projects),
+open its root and choose **Manage**, then **Git Pull** or **Git Push**. Review
+the HTTPS URL, branch, old and new commit IDs and commit list. Only confirm
+an update after reviewing its contents independently. A change to the project,
+destination or reviewed branch tips requires another preview. Keep authorization
+files outside every project. The browser hides roots containing an authorization file.

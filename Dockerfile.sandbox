@@ -1,6 +1,6 @@
 # Dockerfile.sandbox -- lightweight sandbox for ductor CLI execution.
 # Based on Node 26 (Debian bookworm) with Python 3 and the Claude Code,
-# Codex, Gemini, and Grok CLIs pre-installed.  The container runs "sleep infinity" so
+# Codex, Gemini, Grok and OpenCode CLIs pre-installed.  The container runs "sleep infinity" so
 # ductor can `docker exec` into it on demand.
 
 FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
@@ -40,11 +40,14 @@ RUN set -eu; \
     npm install --global --ignore-scripts --no-fund --no-audit \
         @openai/codex@0.179.0 @google/gemini-cli@0.74.1; \
     arch="$(node -p process.arch)"; \
+    case "$arch" in x64) oc="x64-baseline" ;; arm64) oc="arm64" ;; *) exit 1 ;; esac; \
     cd /tmp; \
     npm install --ignore-scripts --no-fund --no-audit --prefix /tmp/providers \
+        "opencode-linux-$oc@1.19.6" \
         "@anthropic-ai/claude-code-linux-$arch@2.1.355" \
         "@xai-official/grok-linux-$arch@1.0.116"; \
     cd /tmp/providers/node_modules; \
+    install -m 0755 "opencode-linux-$oc/bin/opencode" /usr/local/bin/opencode; \
     install -m 0755 "@anthropic-ai/claude-code-linux-$arch/claude" /usr/local/bin/claude; \
     node -e 'const fs=require("node:fs"); fs.writeFileSync("/usr/local/bin/grok",require("node:zlib").brotliDecompressSync(fs.readFileSync(process.argv[1])),{mode:0o755})' \
         "@xai-official/grok-linux-$arch/bin/grok.br"; \
@@ -61,6 +64,6 @@ RUN echo "node ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers.d/node
 USER node
 WORKDIR /workspace
 
-RUN claude --version && codex --version && gemini --version && grok --version
+RUN claude --version && codex --version && gemini --version && grok --version && opencode --version
 
 CMD ["sleep", "infinity"]

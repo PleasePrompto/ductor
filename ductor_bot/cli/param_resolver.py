@@ -20,7 +20,7 @@ from ductor_bot.config import (
     get_gemini_models,
 )
 
-_TASK_PROVIDERS: frozenset[str] = frozenset({"claude", "codex", "gemini", "grok"})
+_TASK_PROVIDERS: frozenset[str] = frozenset({"claude", "codex", "gemini", "grok", "opencode"})
 
 
 def _looks_like_gemini_model(model: str) -> bool:
@@ -175,34 +175,14 @@ def resolve_cli_config(
     # 2. Resolve model
     model = overrides.model or base_config.model
 
-    # 3. Validate model
-    if provider == "claude":
-        if model not in CLAUDE_MODELS:
-            msg = f"Invalid Claude model: {model}. Must be one of {sorted(CLAUDE_MODELS)}"
-            raise DuctorError(msg)
-    elif provider == "gemini":
-        _validate_gemini_model(model)
-    elif provider == "grok":
-        from ductor_bot.config import get_grok_models
-
-        known = GROK_MODELS | get_grok_models()
-        if model not in known and not model.startswith("grok-"):
-            msg = (
-                f"Invalid Grok model: {model}. Must be one of {sorted(known)} or a grok-* model ID"
-            )
-            raise DuctorError(msg)
-    else:  # codex
-        if codex_cache is None:
-            msg = "Codex cache is required for Codex model validation"
-            raise DuctorError(msg)
-        if not codex_cache.validate_model(model):
-            msg = f"Invalid Codex model: {model}"
-            raise DuctorError(msg)
-
-    # 4. Resolve reasoning effort (Codex, Claude, Grok carry it; others drop it).
-    reasoning_effort = _resolve_reasoning_effort(
-        provider, model, overrides, base_config, codex_cache
-    )
+    if provider == "codex" and model in base_config.codex_local_models:
+        model = base_config.codex_local_models[model]
+        reasoning_effort = ""
+    else:
+        _validate_task_model(provider, model, codex_cache)
+        reasoning_effort = _resolve_reasoning_effort(
+            provider, model, overrides, base_config, codex_cache
+        )
 
     # 5. Merge CLI parameters: base per-provider bucket first, task overrides second.
     #    argparse-style resolution — last flag wins at the CLI level.
@@ -224,3 +204,38 @@ def resolve_cli_config(
         file_access=base_config.file_access,
         claude_account_dir=base_config.claude_account_dir if provider == "claude" else None,
     )
+
+
+def _validate_task_model(provider: str, model: str, codex_cache: CodexModelCache | None) -> None:
+    if provider == "claude":
+        if model not in CLAUDE_MODELS:
+            msg = f"Invalid Claude model: {model}. Must be one of {sorted(CLAUDE_MODELS)}"
+            raise DuctorError(msg)
+    elif provider == "gemini":
+        _validate_gemini_model(model)
+    elif provider == "grok":
+        from ductor_bot.config import get_grok_models
+
+        known = GROK_MODELS | get_grok_models()
+        if model not in known and not model.startswith("grok-"):
+            msg = (
+                f"Invalid Grok model: {model}. Must be one of {sorted(known)} or a grok-* model ID"
+            )
+            raise DuctorError(msg)
+    elif provider == "opencode":
+        from ductor_bot.config import get_opencode_models
+
+        known = get_opencode_models()
+        if model not in known and "/" not in model:
+            msg = (
+                f"Invalid OpenCode model: {model}. Must be one of {sorted(known)} "
+                "or a <provider>/<model> ID"
+            )
+            raise DuctorError(msg)
+    else:  # Codex is the remaining validated task provider.
+        if codex_cache is None:
+            msg = "Codex cache is required for Codex model validation"
+            raise DuctorError(msg)
+        if not codex_cache.validate_model(model):
+            msg = f"Invalid Codex model: {model}"
+            raise DuctorError(msg)
