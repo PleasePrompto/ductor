@@ -559,9 +559,9 @@ def resolve_user_timezone(configured: str = "") -> ZoneInfo:
 
 def _detect_host_timezone() -> ZoneInfo | None:
     """Detect timezone on Windows via datetime."""
-    import datetime
+    import datetime as dt
 
-    local_tz = datetime.datetime.now(datetime.UTC).astimezone().tzinfo
+    local_tz = dt.datetime.now(dt.UTC).astimezone().tzinfo
     if local_tz is None:
         return None
     tz_name = getattr(local_tz, "key", None) or str(local_tz)

@@ -241,14 +241,13 @@ class ObserverManager:
 
         if self.cron:
 
-            async def _on_cron(  # noqa: PLR0913
+            async def _on_cron(
                 title: str,
                 result: str,
                 status: str,
-                chat_id: int = 0,
-                topic_id: int | None = None,
-                transport: str = "tg",
+                *routing: *tuple[int, int | None, str],
             ) -> tuple[bool, str]:
+                chat_id, topic_id, transport = routing or (0, None, "tg")
                 env = from_cron_result(
                     title,
                     result,

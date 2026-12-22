@@ -171,8 +171,9 @@ All bots in a `MultiBotAdapter` share:
        lock_pool: LockPool | None,
    ) -> BotProtocol:
        from ductor_bot.messenger.discord.bot import DiscordBot
-       return DiscordBot(config, agent_name=agent_name,
-                         bus=bus, lock_pool=lock_pool)
+
+       return DiscordBot(config, agent_name=agent_name, bus=bus, lock_pool=lock_pool)
+
 
    _TRANSPORT_FACTORIES["discord"] = _create_discord
    ```

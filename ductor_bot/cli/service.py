@@ -46,6 +46,7 @@ class _StreamCallbacks:
         on_thinking: Callable[[str], Awaitable[None]] | None,
         on_tool: _ToolCallback | None,
         on_status: Callable[[str | None], Awaitable[None]] | None,
+        *,
         on_reasoning: Callable[[str], Awaitable[None]] | None = None,
         on_compact_boundary: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
@@ -220,6 +221,7 @@ class CLIService:
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_activity: _ToolCallback | None = None,
         on_system_status: Callable[[str | None], Awaitable[None]] | None = None,
+        *,
         on_reasoning_delta: Callable[[str], Awaitable[None]] | None = None,
         on_compact_boundary: Callable[[], Awaitable[None]] | None = None,
     ) -> AgentResponse:
@@ -240,8 +242,8 @@ class CLIService:
             on_thinking_delta,
             on_tool_activity,
             on_system_status,
-            on_reasoning_delta,
-            on_compact_boundary,
+            on_reasoning=on_reasoning_delta,
+            on_compact_boundary=on_compact_boundary,
         )
 
         try:

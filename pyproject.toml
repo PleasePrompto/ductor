@@ -104,6 +104,7 @@ extend-exclude = ["ductor_bot/_home_defaults", ".claude", "config.example.json"]
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
+    "CPY001",  # Copyright and licensing are centralized in LICENSE.
     "E501",
     "W191",
     "COM812",
@@ -202,10 +203,6 @@ module = ["nio.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["slack_bolt.*", "slack_sdk.*"]
-ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
 module = ["PIL.*"]
 ignore_missing_imports = true
 
@@ -216,3 +213,4 @@ ignore_errors = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

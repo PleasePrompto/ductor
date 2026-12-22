@@ -338,8 +338,8 @@ async def _maybe_recover_session(  # noqa: PLR0913
     text: str,
     request: AgentRequest,
     session: SessionData,
-    response: AgentResponse,
     *,
+    response: AgentResponse,
     model_override: str | None,
     streaming: bool = False,
     cbs: StreamingCallbacks | None = None,
@@ -557,7 +557,7 @@ async def normal(
     try:
         response = await orch._cli_service.execute(request)
         outcome = await _maybe_recover_session(
-            orch, key, text, request, session, response, model_override=model_override
+            orch, key, text, request, session, response=response, model_override=model_override
         )
         if outcome.failed_result is not None:
             return outcome.failed_result
@@ -613,7 +613,7 @@ async def normal_streaming(
             text,
             request,
             session,
-            response,
+            response=response,
             model_override=model_override,
             streaming=True,
             cbs=cb,

@@ -131,8 +131,8 @@ def _make_callback_query(
     message_id: int = 42,
     user_id: int = 100,
     msg_text: str | None = "Bot response",
-    msg_html_text: str | None = "Bot response",
     *,
+    msg_html_text: str | None = "Bot response",
     topic_thread_id: int | None = None,
 ) -> MagicMock:
     cb = MagicMock(spec=CallbackQuery)
