@@ -12,6 +12,9 @@ permissions:
 
 jobs:
   security:
+    permissions:
+      contents: read
+      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -19,6 +22,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Require owner review before installing changed dependencies
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git show "$BASE:.github/scripts/review-dependencies.sh" > "$RUNNER_TEMP/review.sh"
+          bash "$RUNNER_TEMP/review.sh" "$BASE" "$HEAD_SHA" "$NUMBER"
       - name: Scan changes with the base revision's scanner
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}
@@ -37,6 +50,7 @@ jobs:
           uv audit --locked --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
 
   test:
+    needs: security
     strategy:
       fail-fast: false
       matrix:
@@ -75,6 +89,7 @@ jobs:
         run: uv run --no-sync pytest -q tests/infra/test_updater.py tests/messenger/telegram/test_welcome.py
 
   distribution:
+    needs: security
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
