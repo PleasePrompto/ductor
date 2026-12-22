@@ -225,18 +225,20 @@ class TelegramBot:
             return await self._orch.switch_claude_account(alias)
 
         self._accounts = AccountMiddleware(config, agent_name, switch_account)
-        if config.managed_topics:
-            topics = ManagedTopicMiddleware(config, self._bot, self._is_addressed)
-            self._router.message.outer_middleware(topics)
-            self._router.callback_query.outer_middleware(topics)
-        self._router.message.outer_middleware(auth)
-        self._router.message.outer_middleware(self._accounts)
-        self._router.message.outer_middleware(self._sequential)
-        self._router.callback_query.outer_middleware(auth)
-        self._router.callback_query.outer_middleware(self._accounts)
+        topics = (
+            ManagedTopicMiddleware(config, self._bot, self._is_addressed)
+            if config.managed_topics
+            else None
+        )
         projects = ProjectMiddleware(self)
-        self._router.message.outer_middleware(projects)
-        self._router.callback_query.outer_middleware(projects)
+        for observer in (self._router.message, self._router.callback_query):
+            if topics:
+                observer.outer_middleware(topics)
+            observer.outer_middleware(auth)
+            observer.outer_middleware(self._accounts)
+            if observer is self._router.message:
+                observer.outer_middleware(self._sequential)
+            observer.outer_middleware(projects)
 
         self._register_handlers()
         self._register_member_handlers()
