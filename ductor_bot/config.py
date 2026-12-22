@@ -10,6 +10,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
+from ductor_bot.files.managed_git import GitProject
+
 logger = logging.getLogger(__name__)
 NULLISH_TEXT_VALUES: frozenset[str] = frozenset({"null", "none"})
 DEFAULT_EMPTY_GEMINI_API_KEY: str = "null"
@@ -479,6 +481,7 @@ class AgentConfig(BaseModel):
     allowed_user_ids: list[int] = Field(default_factory=list)
     telegram_operator_ids: list[StrictInt] = Field(default_factory=list)
     file_management_enabled: bool = False
+    file_git_projects: list[GitProject] = Field(default_factory=list)
     allowed_group_ids: list[int] = Field(default_factory=list)
     allowed_channel_ids: list[int] = Field(default_factory=list)
     matrix: MatrixConfig = Field(default_factory=MatrixConfig)
@@ -532,6 +535,21 @@ class AgentConfig(BaseModel):
             self.transports = [self.transport]
         else:
             self.transport = self.transports[0]
+        return self
+
+    @model_validator(mode="after")
+    def _validate_git_projects(self) -> AgentConfig:
+        if self.file_git_projects and not self.file_management_enabled:
+            raise ValueError("Managed Git requires file_management_enabled")
+        roots = {project.root for project in self.file_git_projects}
+        if len(roots) != len(self.file_git_projects):
+            raise ValueError("Each Git project directory must be unique")
+        if any(
+            project.auth_file and project.auth_file.is_relative_to(root)
+            for project in self.file_git_projects
+            for root in roots
+        ):
+            raise ValueError("Keep Git authorization files outside all managed projects")
         return self
 
     @model_validator(mode="after")
