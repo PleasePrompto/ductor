@@ -15,6 +15,7 @@ from collections.abc import AsyncGenerator, Callable, Mapping
 from dataclasses import dataclass
 
 from ductor_bot.claude_accounts import claude_account_env
+from ductor_bot.cli._log_redact import redact_error_text
 from ductor_bot.cli.base import (
     _IS_WINDOWS,
     CLIConfig,
@@ -95,12 +96,10 @@ PostHandler = Callable[[SubprocessResult], AsyncGenerator[StreamEvent, None]]
 async def _default_post_handler(result: SubprocessResult) -> AsyncGenerator[StreamEvent, None]:
     """Yield an error ``ResultEvent`` when the process exited non-zero."""
     if result.process.returncode != 0:
-        stderr_text = (
-            result.stderr_bytes.decode(errors="replace")[:2000] if result.stderr_bytes else ""
-        )
+        stderr_text = redact_error_text(result.stderr_bytes.decode(errors="replace"))
         yield ResultEvent(
             type="result",
-            result=stderr_text[:500],
+            result=stderr_text,
             is_error=True,
             returncode=result.process.returncode,
         )

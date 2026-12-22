@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import contextmanager
+from functools import partial
 from shutil import which
 from typing import TYPE_CHECKING
 
@@ -36,12 +37,8 @@ from ductor_bot.cli.base import (
     docker_wrap,
 )
 from ductor_bot.cli.executor import SubprocessSpec, run_oneshot_subprocess, run_streaming_subprocess
-from ductor_bot.cli.opencode_events import (
-    extract_opencode_session_id,
-    parse_opencode_json,
-    parse_opencode_stream_line,
-)
-from ductor_bot.cli.stream_events import AssistantTextDelta, ResultEvent, StreamEvent
+from ductor_bot.cli.opencode_events import INVALID_OUTPUT, OpenCodeEvents, parse_opencode_json
+from ductor_bot.cli.stream_events import ResultEvent, StreamEvent
 from ductor_bot.cli.types import CLIResponse
 
 if TYPE_CHECKING:
@@ -124,7 +121,7 @@ class OpencodeCLI(BaseCLI):
                     timeout_controller,
                     stdin_text=prompt,
                 ),
-                parse_output=_parse_response,
+                parse_output=partial(_parse_response, expected_session=resume_session),
                 provider_label="OpenCode",
             )
 
@@ -137,17 +134,12 @@ class OpencodeCLI(BaseCLI):
         timeout_controller: TimeoutController | None = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         """Send a prompt and yield stream events as they arrive."""
-        accumulated: list[str] = []
-        saw_result = False
-        session_ids: list[str] = []
+        parser = OpenCodeEvents(resume_session)
 
         async def line_handler(line: str) -> AsyncGenerator[StreamEvent, None]:
-            if not session_ids:
-                session_id = extract_opencode_session_id(line)
-                if session_id:
-                    session_ids.append(session_id)
-            for event in parse_opencode_stream_line(line):
-                yield event
+            for event in parser.feed(line):
+                if not isinstance(event, ResultEvent):
+                    yield event
 
         cmd = self._build_command(resume_session, continue_session)
         with self._resolve_exec(cmd) as (exec_cmd, use_cwd):
@@ -164,55 +156,44 @@ class OpencodeCLI(BaseCLI):
                 line_handler=line_handler,
                 provider_label="OpenCode",
             ):
-                out, is_result = _finalize_stream_event(event, accumulated, session_ids)
-                saw_result = saw_result or is_result
-                yield out
-
-        if not saw_result and accumulated:
-            yield ResultEvent(
-                type="result",
-                result="".join(accumulated),
-                is_error=False,
-                session_id=session_ids[0] if session_ids else None,
-            )
-
-
-def _finalize_stream_event(
-    event: StreamEvent,
-    accumulated: list[str],
-    session_ids: list[str],
-) -> tuple[StreamEvent, bool]:
-    """Normalize one streamed event: accumulate text and backfill final fields."""
-    if isinstance(event, AssistantTextDelta) and event.text:
-        accumulated.append(event.text)
-    if not isinstance(event, ResultEvent):
-        return event, False
-    out = event
-    # Error events often carry no accumulated text; fill from deltas.
-    if not event.result and accumulated:
-        out = event.model_copy(update={"result": "".join(accumulated)})
-    if not out.session_id and session_ids:
-        out = out.model_copy(update={"session_id": session_ids[0]})
-    return out, True
+                if isinstance(event, ResultEvent):
+                    # Timeout or non-zero exit from the shared subprocess executor.
+                    yield (
+                        event
+                        if event.result
+                        else event.model_copy(update={"result": INVALID_OUTPUT})
+                    )
+                    return
+                yield event
+        yield parser.finish()
 
 
-def _parse_response(stdout: bytes, stderr: bytes, returncode: int | None) -> CLIResponse:
-    """Parse opencode NDJSON stdout into a CLIResponse."""
+def _parse_response(
+    stdout: bytes, stderr: bytes, returncode: int | None, *, expected_session: str | None = None
+) -> CLIResponse:
+    """Parse OpenCode NDJSON and reject raw provider fallback output."""
     stderr_text = redact_error_text(stderr.decode(errors="replace"))
 
-    raw = stdout.decode().strip()
+    raw = stdout.decode(errors="replace").strip()
     if not raw:
         logger.error("OpenCode returned empty output (exit=%s)", returncode)
         return CLIResponse(
-            result=stderr_text.strip(),
+            result=stderr_text or INVALID_OUTPUT,
             is_error=True,
             returncode=returncode,
             stderr=stderr_text,
         )
 
-    text, session_id, usage, model_usage, num_turns, is_error, total_cost = parse_opencode_json(raw)
-    if returncode not in (None, 0):
-        is_error = True
+    text, session_id, usage, model_usage, num_turns, is_error, total_cost = parse_opencode_json(
+        raw, expected_session=expected_session
+    )
+    if returncode != 0 and not is_error:
+        return CLIResponse(
+            result=stderr_text or INVALID_OUTPUT,
+            stderr=stderr_text,
+            is_error=True,
+            returncode=returncode,
+        )
 
     response = CLIResponse(
         session_id=session_id,
