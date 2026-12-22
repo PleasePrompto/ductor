@@ -154,6 +154,7 @@ class Orchestrator:
                 permission_mode=config.permission_mode,
                 reasoning_effort=config.reasoning_effort,
                 gemini_api_key=config.gemini_api_key,
+                claude_account_dir=config.claude_account_dir,
                 docker_container=docker_container,
                 claude_cli_parameters=tuple(config.cli_parameters.claude),
                 codex_cli_parameters=tuple(config.cli_parameters.codex),
@@ -259,6 +260,25 @@ class Orchestrator:
     def available_providers(self) -> frozenset[str]:
         """Public access to the set of authenticated providers."""
         return self._providers.available_providers
+
+    async def switch_claude_account(self, alias: str) -> bool:
+        """Validate and persist a new profile before changing subsequent launches."""
+        from ductor_bot.cli.auth import AuthStatus, check_all_auth
+        from ductor_bot.config import update_config_file_async
+
+        directory = self._config.claude_accounts.get(alias)
+        if not directory or self._cli_service.docker_enabled:
+            return False
+        results = await asyncio.to_thread(check_all_auth, directory)
+        if not results["claude"].is_authenticated:
+            return False
+        await update_config_file_async(self._paths.config_path, claude_account=alias)
+        self._config.claude_account = alias
+        self._cli_service.update_claude_account_dir(directory)
+        self._providers.apply_auth_results(
+            results, auth_status_enum=AuthStatus, cli_service=self._cli_service
+        )
+        return True
 
     @property
     def cli_service(self) -> CLIService:

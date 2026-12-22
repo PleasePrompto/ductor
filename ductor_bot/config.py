@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
+
+from ductor_bot.claude_accounts import private_account_dir
 
 logger = logging.getLogger(__name__)
 NULLISH_TEXT_VALUES: frozenset[str] = frozenset({"null", "none"})
@@ -476,6 +479,8 @@ class AgentConfig(BaseModel):
     allowed_user_ids: list[int] = Field(default_factory=list)
     telegram_operator_ids: list[StrictInt] = Field(default_factory=list)
     file_management_enabled: bool = False
+    claude_accounts: dict[str, str] = Field(default_factory=dict)
+    claude_account: str = ""
     allowed_group_ids: list[int] = Field(default_factory=list)
     allowed_channel_ids: list[int] = Field(default_factory=list)
     matrix: MatrixConfig = Field(default_factory=MatrixConfig)
@@ -531,9 +536,33 @@ class AgentConfig(BaseModel):
             self.transport = self.transports[0]
         return self
 
+    @field_validator("claude_accounts")
+    @classmethod
+    def _validate_claude_accounts(cls, values: dict[str, str]) -> dict[str, str]:
+        accounts: dict[str, str] = {}
+        for alias, value in values.items():
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,29}", alias):
+                msg = "Use a short alphanumeric Claude account alias (up to 30 characters)"
+                raise ValueError(msg)
+            accounts[alias] = private_account_dir(value)
+        if len(set(accounts.values())) != len(accounts):
+            msg = "Each Claude account requires a separate profile directory"
+            raise ValueError(msg)
+        return accounts
+
+    @property
+    def claude_account_dir(self) -> str | None:
+        """Selected profile, or the CLI default when account switching is disabled."""
+        return self.claude_accounts[self.claude_account] if self.claude_accounts else None
+
     @model_validator(mode="after")
     def _validate_operator_mode(self) -> AgentConfig:
-        if not (self.file_management_enabled or self.telegram_operator_ids):
+        if (self.claude_account or self.claude_accounts) and (
+            self.claude_account not in self.claude_accounts or self.docker.enabled
+        ):
+            msg = "Claude profiles require a configured claude_account and host execution"
+            raise ValueError(msg)
+        if not (self.claude_accounts or self.file_management_enabled or self.telegram_operator_ids):
             return self
         if not self.telegram_operator_ids or any(uid <= 0 for uid in self.telegram_operator_ids):
             msg = "Host management requires explicit positive telegram_operator_ids"

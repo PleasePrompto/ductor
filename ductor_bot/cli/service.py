@@ -120,6 +120,7 @@ class CLIServiceConfig:
     # External transcription hooks (#66) — empty strings keep built-in strategies.
     transcribe_command: str = ""
     video_transcribe_command: str = ""
+    claude_account_dir: str | None = None
 
     def cli_parameters_for_provider(self, provider: str) -> list[str]:
         """Return CLI parameters for the given provider."""
@@ -176,6 +177,10 @@ class CLIService:
     def update_reasoning_effort(self, effort: str) -> None:
         """Update the default reasoning effort after wizard selection."""
         self._config = replace(self._config, reasoning_effort=effort)
+
+    def update_claude_account_dir(self, directory: str) -> None:
+        """Route new Claude launches to a verified account."""
+        self._config = replace(self._config, claude_account_dir=directory)
 
     def update_config(self, config: CLIServiceConfig) -> None:
         """Replace the full service config (used by config hot-reload)."""
@@ -410,6 +415,9 @@ class CLIService:
                 permission_mode=self._config.permission_mode,
                 reasoning_effort=effort,
                 gemini_api_key=self._config.gemini_api_key,
+                claude_account_dir=self._config.claude_account_dir
+                if provider == "claude"
+                else None,
                 docker_container=self._config.docker_container,
                 process_registry=self._process_registry,
                 chat_id=request.chat_id,

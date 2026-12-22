@@ -2,6 +2,12 @@
 
 # -- Session management -------------------------------------------------------
 
+[account]
+current = "当前 Claude 账号为 {alias}。请选择主机器人后续请求使用的账号。"
+selected = "新的 Claude 请求将使用 {alias}。"
+expired = "选择已过期。请重新打开 /account。"
+failed = "无法切换账号。请检查服务器上的配置文件和登录状态。"
+
 [session]
 model_unavailable = "此账号无法在 Codex 中使用 {model}。请通过 /model 选择其他模型。会话已保存。"
 error_header = "**会话错误**"

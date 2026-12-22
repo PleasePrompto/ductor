@@ -3,6 +3,12 @@
 
 # -- Session-Verwaltung --------------------------------------------------------
 
+[account]
+current = "Aktuelles Claude-Konto: {alias}. Wähle das Konto für künftige Anfragen des Hauptbots."
+selected = "Neue Claude-Anfragen verwenden {alias}."
+expired = "Auswahl abgelaufen. Öffne /account erneut."
+failed = "Kontowechsel fehlgeschlagen. Prüfe Profil und Anmeldung auf dem Host."
+
 [session]
 model_unavailable = "Codex kann {model} mit diesem Konto nicht nutzen. Wähle mit /model ein anderes Modell. Deine Sitzung bleibt erhalten."
 error_header = "**Session-Fehler**"

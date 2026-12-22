@@ -3,6 +3,12 @@
 
 # -- Sessiebeheer -----------------------------------------------------------------
 
+[account]
+current = "Huidig Claude-account: {alias}. Kies een account voor toekomstige verzoeken van de hoofdbot."
+selected = "Nieuwe Claude-verzoeken gebruiken {alias}."
+expired = "Selectie verlopen. Open /account opnieuw."
+failed = "Wisselen mislukt. Controleer het profiel en de aanmelding op de server."
+
 [session]
 model_unavailable = "Codex kan {model} niet gebruiken met dit account. Kies een ander model met /model. Je sessie blijft bewaard."
 error_header = "**Sessiefout**"

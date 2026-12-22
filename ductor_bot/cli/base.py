@@ -130,6 +130,7 @@ class CLIConfig:
     video_transcribe_command: str = ""
     # Fixed agent workspace, distinct from a project-specific process cwd.
     workspace: str | Path | None = None
+    claude_account_dir: str | None = None
 
     @property
     def ductor_home(self) -> Path:
