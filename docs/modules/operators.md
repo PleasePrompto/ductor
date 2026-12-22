@@ -6,8 +6,17 @@ Only give this access to people you trust with that account, its files and crede
 Set `telegram_operator_ids` to positive numeric Telegram user IDs in
 `config/config.json`. While operator mode is on, `allowed_user_ids` must
 contain exactly these IDs. Restart after changing users, groups or operators.
-Anonymous senders and other bots cannot act as operators. Privileged commands
-and their buttons work only in the operator's own private chat with the main bot.
+Anonymous senders and other bots cannot act as operators. Use the main bot's
+private chat for maintenance, skills, accounts and file management.
+
+| What you want to do | Where to start |
+| --- | --- |
+| Choose a working directory for a team | [Forum project picker](#choose-a-project-in-a-forum-topic) |
+| Browse available skills | [Private skill catalog](skill_system.md) |
+| Change the active Claude profile | [Claude accounts](#switch-claude-code-accounts) |
+| Offer restricted text replies to guests | [Guest topics](#managed-guest-topics-on-linux) |
+| Upload, download or change a project file | [File management](#private-telegram-file-management) |
+| Review a branch before a pull or push | [Git updates](#reviewing-a-git-update) |
 
 Operator mode requires Telegram as the only transport. Disable the direct API
 and webhooks. Sub-agents must also use Telegram with a nonempty subset of the
@@ -22,9 +31,30 @@ can still use `/upgrade` and `/restart` in their own private chat with the main
 bot. Group upgrade notifications contain no buttons. Upgrade actions must
 come from a button displayed by the main bot in that same private chat.
 
+## Choose a project in a forum topic
+
+On a host installation, set `project_picker_enabled` and add approved paths
+to `project_roots`. Restart the main bot. Only add existing directories you
+trust, without symlinks. The provider can load instructions and settings
+from the chosen project. A working directory does not confine commands.
+
+1. Use short labels such as `backend`. Anyone in the group can read the
+   labels. An exact `<chat_id>:<topic_id>` entry supplies an initial choice.
+2. In an allowed forum topic send `/repo` or `/folder` and choose the
+   project or shared workspace. Only the requesting operator can select it.
+   General, private chats and managed guest groups have no project picker.
+3. Without an existing choice, the first normal request opens the menu.
+   Ductor holds the latest request for two minutes and runs it once after a
+   selection. Opening the picker explicitly discards that pending request.
+
+A change starts fresh provider sessions only in that topic. Choices persist in
+`config/topic_projects/` under numeric chat and topic IDs. A topic title
+cannot select a directory in this mode. If an approved project disappears or
+moves, select again.
+
 ## Switch Claude Code accounts
 
-Provision one private [Claude Code configuration directory](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts)
+Provision one private [Claude Code configuration directory](../../ductor_bot/claude_accounts.py)
 per account as the bot's POSIX user. Sign in to each account using Claude Code OAuth.
 
 ```sh
@@ -44,7 +74,7 @@ Add the following settings alongside the operator IDs and restart the bot.
 
 Send `/account` in the operator's private main bot chat. The buttons expire
 after two minutes and apply once. The bot checks the selected profile with
-`claude auth status` before saving its alias. No credentials enter Telegram.
+`claude auth status` before saving its alias. Keep credentials out of Telegram.
 Changing profiles affects new Claude requests from the main bot, including
 scheduled work. Running processes and other providers keep their existing
 environment. The bot strips inherited Claude and Anthropic overrides from
@@ -89,7 +119,7 @@ Worker failure leaves the topic unavailable. No request runs as the bot user.
    assumes `/usr/bin/python3 -I` can import the installed wheel and that the CLI
    is at `/usr/local/bin/claude`. Adjust `ExecStart` for a dedicated root-owned
    Python environment or other installation paths. The CLI must support
-   [safe mode and the tool controls](https://code.claude.com/docs/en/cli-reference).
+   [the worker's safe mode and tool controls](../../ductor_bot/topic_worker.py).
    Unsupported options cause requests to fail.
 4. Install the template as `/etc/systemd/system/ductor-topic@.service`.
    Keep the service sandbox. Extend `InaccessiblePaths` for **every** local
@@ -103,7 +133,7 @@ Worker failure leaves the topic unavailable. No request runs as the bot user.
    with `systemd-analyze verify /etc/systemd/system/ductor-topic@.service`.
    Reload systemd, then enable and start `ductor-topic@blue.service`. Verify
    the sandbox and denied paths on the deployment host before admitting guests.
-   Both ends check the peer UID via [SO_PEERCRED](https://man7.org/linux/man-pages/man7/unix.7.html).
+   Both ends check the peer UID via `SO_PEERCRED`.
    The worker refuses to start if it can traverse the bot user's home.
 
 ### Bind the existing forum topic
@@ -187,3 +217,5 @@ the HTTPS URL, branch, old and new commit IDs and commit list. Only confirm
 an update after reviewing its contents independently. A change to the project,
 destination or reviewed branch tips requires another preview. Keep authorization
 files outside every project. The browser hides roots containing an authorization file.
+
+[Bot guides](README.md) · [Telegram](bot.md) · [Security boundaries](security.md)

@@ -1,130 +1,47 @@
-# session/
+# Conversation state and resets
 
-Session lifecycle and persistence with provider isolation and topic/channel-aware keys.
+Ductor identifies a normal conversation by transport, chat and optional
+topic. A Telegram forum topic can use a different model and history from
+the general chat. The topic name is a display hint, and the numeric ID
+selects the conversation.
 
-## Files
+## Choose a reset deliberately
 
-- `session/key.py`: `SessionKey(transport, chat_id, topic_id)`
-- `session/manager.py`: `ProviderSessionData`, `SessionData`, `SessionManager`
-- `session/named.py`: `NamedSession`, `NamedSessionRegistry`
+| Action | Result in this conversation |
+| --- | --- |
+| `/model` | Change the active target. Returning to a previous provider can resume its saved session. |
+| `/reset` | Clear the currently selected provider's session and keep that selection. |
+| `/new` | Select the configured default and clear that provider's session. Other provider histories can remain. |
+| `/session <prompt>` | Start separate [named work](background.md) without resetting the foreground conversation. |
 
-## Session identity (`SessionKey`)
+For example, if the default is Claude and the current chat uses Codex,
+`/reset` starts a fresh Codex conversation. `/new` starts a fresh Claude
+conversation. Neither removes workspace files or [persistent memory](workspace.md).
+Both clear a pending one-shot automation report for that destination.
 
-`SessionKey` is transport-aware:
+## When a conversation starts fresh
 
-- Telegram default chats -> `SessionKey("tg", chat_id, None)`
-- Telegram forum topics -> `SessionKey("tg", chat_id, message_thread_id)`
-- Matrix rooms -> `SessionKey("mx", mapped_room_int, None)`
-- API channel scope -> `SessionKey("api", chat_id, channel_id)`
+The default idle timeout is 1,440 minutes. A positive
+`idle_timeout_minutes` limits inactivity. `daily_reset_enabled` adds a
+boundary at `daily_reset_hour` in the configured time zone. A configured
+`max_session_messages` also limits reuse. A session age warning alone does
+not erase history.
 
-Persistence key (`storage_key`) format:
+A fresh provider session receives the eligible memory and context files.
+A resumed session uses its provider's saved identifier. Ordinary provider
+failures retain the conversation. Review the actual failure before resetting.
 
-- legacy accepted on parse: `"<chat_id>"` or `"<chat_id>:<topic_id>"`
-- current: `"<transport>:<chat_id>"` or `"<transport>:<chat_id>:<topic_id>"`
+## State on disk
 
-Parsing is backward-compatible (`SessionKey.parse`).
+[SessionManager](../../ductor_bot/session/manager.py) stores `sessions.json`
+in the agent home. Each conversation tracks its active provider, model,
+reasoning effort and activity timestamps. Provider records hold session
+IDs, message counts and available usage metrics.
 
-## `SessionData` model
+The [key parser](../../ductor_bot/session/key.py) understands current
+keys such as `tg:42:7` and legacy Telegram forms. The [direct API](api.md)
+also uses the Telegram namespace for compatibility. Avoid overlapping IDs
+unless clients are meant to share a conversation. Named conversations use
+a separate `named_sessions.json` registry.
 
-Fields:
-
-- `chat_id`
-- `topic_id` (optional)
-- `topic_name` (optional cached display name)
-- `provider`, `model` (active target for this session key)
-- `created_at`, `last_active`
-- `provider_sessions: dict[str, ProviderSessionData]`
-
-Provider bucket (`ProviderSessionData`):
-
-- `session_id`
-- `message_count`
-- `total_cost_usd`
-- `total_tokens`
-
-Compatibility behavior:
-
-- legacy flat metrics/session fields are migrated into provider buckets
-- legacy storage keys are still accepted
-
-## `SessionManager` API
-
-- `resolve_session(key, provider=None, model=None, preserve_existing_target=False)`
-- `get_active(key)`
-- `list_active_for_chat(chat_id)`
-- `list_all()`
-- `reset_session(key, provider=None, model=None)`
-- `reset_provider_session(key, provider, model)`
-- `update_session(session, cost_usd=0.0, tokens=0)`
-- `sync_session_target(session, provider=None, model=None)`
-- `set_topic_name_resolver(resolver)`
-
-## Freshness and rollover
-
-Session freshness checks include:
-
-- `max_session_messages`
-- idle timeout (`idle_timeout_minutes`, `0` disables)
-- daily reset boundary (`daily_reset_enabled`, `daily_reset_hour`, `user_timezone`)
-- timestamp validity
-
-Stale sessions are replaced on next `resolve_session(...)` call.
-
-## Provider/model switching behavior
-
-Switching model/provider for a key:
-
-- updates active target for that key
-- keeps other provider buckets intact
-- `is_new=True` only if target provider bucket lacks `session_id`
-
-This enables seamless return to previously used provider buckets.
-
-Consumer-facing nuance:
-
-- `/model` changes the active target for the current `SessionKey`
-- `/new` does not wipe every bucket; the orchestrator resets only the bucket for the provider currently resolved from `config.model`
-- temporary per-turn directives do not change what `/new` resets later unless the session target itself was updated
-
-## Topic name integration
-
-`SessionManager` can resolve and backfill topic names through a callback:
-
-- `set_topic_name_resolver((chat_id, topic_id) -> str)`
-- used by bot startup with `TopicNameCache`
-- persisted `topic_name` improves `/status` and `/sessions` readability
-
-## Named sessions (`NamedSessionRegistry`)
-
-Purpose:
-
-- background `/session` registry
-- deterministic inter-agent sessions (`ia.<sender-slug>.t<topic>.x<hash>`, or legacy `ia-<sender>` without source context)
-
-Model fields:
-
-- `name`, `chat_id`, `provider`, `model`
-- `session_id`, `prompt_preview`, `status`, `created_at`, `message_count`, `last_prompt`
-
-Status values:
-
-- `running`
-- `idle`
-- `ended`
-
-Behavior:
-
-- user-created cap: `MAX_SESSIONS_PER_CHAT = 10` (only `/session`-created names count; the `ia-`/`ia.` namespace is excluded via `active_names`)
-- inter-agent cap: `MAX_INTERAGENT_SESSIONS_PER_CHAT = 32`, enforced in `add()` with oldest-idle eviction (running scoped sessions are never evicted); scoped sessions bypass `create()` and its quota
-- persisted `running` entries are downgraded to `idle` on load
-- recovered-running sessions are tracked for startup recovery (inter-agent names are excluded from recovery)
-- inter-agent conversations use deterministic scoped names `ia.<sender-slug>.t<topic>.x<hash>`, or legacy `ia-<sender>` without source context
-- stale CLI session IDs on those named sessions are retried once with a fresh session after update/cache-clear style failures
-
-## Persistence
-
-- sessions: `~/.ductor/sessions.json`
-- named sessions: `~/.ductor/named_sessions.json`
-
-Storage is JSON + atomic write helpers (`atomic_json_save`).
-I/O runs in worker threads (`asyncio.to_thread`).
+[Bot guides](README.md) · [Provider selection](cli.md) · [Telegram](bot.md)

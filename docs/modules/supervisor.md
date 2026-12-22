@@ -1,83 +1,43 @@
-# multiagent/supervisor.py
+# Recover an agent after a failure
 
-In-process multi-agent supervisor (`AgentSupervisor`) for main agent + optional sub-agents.
+Check `ductor agents list` or `/agents` on the main bot to see which
+assistant is affected. For a service that never gets that far, use
+`ductor service status` and [inspect the logs](logging.md).
 
-## File
+## What starts first
 
-- `ductor_bot/multiagent/supervisor.py`
+[AgentSupervisor](../../ductor_bot/multiagent/supervisor.py) runs even on
+single-agent installations. It starts the communication bus, internal
+bridge and optional task hub, then the main bot. It waits for the main
+workspace and container setup before launching the other assistants.
+The readiness timeout starts at 120 seconds and grows for Docker extras.
+Shared knowledge sync and the agent registry watcher start afterwards.
 
-## Purpose
+## When to intervene
 
-`run_bot()` always starts `AgentSupervisor`.
+| Symptom | Recovery |
+| --- | --- |
+| Main agent loses connectivity or reports a temporary Telegram server failure | The supervisor retries indefinitely. The wait starts at five seconds and doubles up to one minute. Check the network and provider availability. |
+| Telegram rejects the token or reports another poller | These errors can terminate the main process. Correct the token or stop the duplicate instance before restarting. |
+| One assistant repeatedly crashes | The supervisor retries after 5, 10, 20, 40 and 80 seconds. After that it marks the assistant `crashed`. Fix its configuration, then use `/agent_restart <name>`. |
+| A process returns exit code 42 | A sub-agent rebuilds in place. The main agent requests a full runtime restart. |
+| A configured container is unavailable | Container-backed execution stops. Repair [Docker](infra.md) before retrying. Host-side automation has separate execution paths. |
 
-- main agent always runs under supervision
-- sub-agents are loaded from `~/.ductor/agents.json`
-- crash/restart policy is handled per agent task inside one asyncio process
+## After changing the registry
 
-## Startup lifecycle
+Ductor checks `agents.json` every five seconds. New agents start and removed
+ones stop. A changed transport, Telegram token, Matrix homeserver or Matrix
+user ID triggers a rebuild. Restart a running sub-agent explicitly after
+other edits, especially changes to who can use it.
 
-`AgentSupervisor.start()`:
+## Stop work or shut down
 
-1. start `InterAgentBus`
-2. start `InternalAgentAPI` on `config.interagent_port` (default `8799`): `127.0.0.1:<port>` in host mode, `0.0.0.0:<port>` in Docker mode
-3. if `tasks.enabled=true`: create shared `TaskHub` (`~/.ductor/tasks.json` + `~/.ductor/workspace/tasks/`) and attach it to `InternalAgentAPI`
-4. create/start main `AgentStack`
-5. wait for main startup readiness (`_main_ready`) before sub-agent startup; the timeout uses a 120s base and is extended dynamically when Docker extras increase sandbox setup/build time
-6. load + start sub-agents from `agents.json`
-7. start `SharedKnowledgeSync` (`SHAREDMEMORY.md` -> agent memories)
-8. start `agents.json` watcher
-9. wait for main agent completion and return its exit code
+Use `/stop_all` on the main bot to interrupt active provider calls, background
+work, asynchronous messages between agents and delegated tasks. The agents
+remain online. Review partial writes and external side effects before retrying.
 
-## Supervision policy
+Use `ductor stop` on the host to shut down the installation. During orderly
+shutdown the supervisor stops its watchers and outstanding asynchronous
+work, then the sub-agents, main bot, task hub and internal API.
 
-Each agent runs in `_supervised_run(...)` with health tracking.
-
-- normal exit: task ends
-- exit code `42`:
-  - sub-agent: in-process restart (stack rebuild)
-  - main agent: propagate restart to process/service runtime
-- main-agent crash: supervisor exits immediately with failure (no retry loop)
-- sub-agent crash: exponential backoff restarts (max 5 retries), then leave health as `crashed` until manual restart
-
-## Dynamic agent registry
-
-`FileWatcher` polls `agents.json` (5s).
-
-- added entry: start sub-agent
-- removed entry: stop sub-agent
-- restart triggers for running sub-agents:
-  - `transport` changed
-  - `transports` changed
-  - Telegram identity changed (`telegram_token`)
-  - Matrix identity changed (`matrix.homeserver` or `matrix.user_id`)
-- other config field changes in `agents.json` currently do not trigger auto-restart
-
-## Orchestrator hook injection
-
-During bot startup, supervisor injects hooks into each agent dispatcher.
-
-- sets `orch._supervisor`
-- on main agent: registers multi-agent commands (`/agents`, `/agent_start`, `/agent_stop`, `/agent_restart`)
-- on main agent: wires `/stop_all` / `!stop_all` callback (`BotProtocol.set_abort_all_callback(...)`) to `AgentSupervisor.abort_all_agents()`
-- when task hub is active: wires `TaskHub` into each orchestrator (per-agent CLI service, result/question callbacks, primary chat ID mapping)
-
-## Cross-Agent Abort
-
-`abort_all_agents()` is the supervisor callback behind the main bot's `/stop_all` command.
-
-- iterates all agent stacks and kills active CLI processes
-- cancels chat-scoped background tasks on each stack
-- cancels in-flight async inter-agent tasks on the shared bus
-- cancels in-flight shared task-hub tasks across all agent chat IDs
-- returns aggregated kill/cancel count to the calling bot handler
-
-## Shutdown
-
-`stop_all()` order:
-
-1. stop watcher/shared-knowledge sync
-2. cancel in-flight async inter-agent tasks
-3. stop sub-agents
-4. stop main agent
-5. shutdown task hub (if enabled)
-6. stop internal API
+[Bot guides](README.md) · [Multiple agents](multiagent.md) · [Service management](service_management.md)

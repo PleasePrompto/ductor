@@ -1,8 +1,10 @@
-# Skill System
+# Discover and share skills
 
-Cross-tool skill sync between ductor workspace and CLI skill homes.
+A skill supplies instructions and can include executable scripts. Review
+both before sharing one across providers. By default, Ductor can create
+links in the bot user's **existing provider homes**.
 
-## Private Telegram skill browser
+## Browse skills in Telegram
 
 Use `/skills` in your private chat with the main bot after configuring
 [Telegram operators](operators.md). Choose a group and tap a command to
@@ -18,70 +20,40 @@ match their directory and use letters, digits, underscores or hyphens.
 Built-in CLI skills and project-local plugin overrides are outside the catalog.
 The local list is capped at 512 skills. Availability depends on your CLI.
 
-## Files
+## Control synchronization
 
-- `workspace/skill_sync.py`: discovery, canonical selection, sync, cleanup, watcher
-- `workspace/init.py`: startup one-shot sync calls
-- `orchestrator/observers.py`: starts/stops background skill-sync watcher
-- `workspace/paths.py`: skill-related path properties
+Add this setting to the agent's `config/config.json` to turn off sharing
+between providers.
 
-## Sync directories
-
-```text
-<agent-home>/workspace/skills/
-<-> ~/.claude/skills/
-<-> ~/.codex/skills/ (or $CODEX_HOME/skills)
-<-> ~/.gemini/skills/
-<-> ~/.grok/skills/ (or $GROK_HOME/skills)
-<-> ~/.config/opencode/skills/ (or $XDG_CONFIG_HOME/opencode/skills)
+```json
+{
+  "skills": {"sync_enabled": false}
+}
 ```
 
-`<agent-home>`:
+To exclude a single provider, keep sync enabled and set the matching key
+under `skills.sync` to `false`. The keys are `claude`, `codex`, `gemini`,
+`grok` and `opencode`. The [sync worker](../../ductor_bot/workspace/skill_sync.py)
+checks settings at startup and every 30 seconds. Missing or unreadable
+settings default to sharing. Disabling a provider stops future sync.
+Existing links can remain until shutdown or manual cleanup. Check their
+targets before removing any links.
 
-- main: `~/.ductor`
-- sub-agent: `~/.ductor/agents/<name>`
+## Where skills are stored
 
-## Bundled skills
+Put a custom skill in `workspace/skills/<name>/SKILL.md` with a YAML header
+containing `name` and `description`. For duplicate names Ductor prefers
+a real directory, checking the following locations in order.
 
-Bundled source: `ductor_bot/_home_defaults/workspace/skills/`.
+1. The agent's `workspace/skills/`
+2. `~/.claude/skills/`
+3. `$CODEX_HOME/skills/`, normally `~/.codex/skills/`
+4. `~/.gemini/skills/`
+5. `$GROK_HOME/skills/`, normally `~/.grok/skills/`
+6. `$XDG_CONFIG_HOME/opencode/skills/`, normally `~/.config/opencode/skills/`
 
-`sync_bundled_skills(paths)` mirrors bundled skills into each agent's workspace skill dir.
+Host installs use directory links. Docker mode uses managed copies marked
+`.ductor_managed`. Ductor preserves unmanaged real directories. Bundled
+skills are installed into each workspace separately from provider sync.
 
-- normal mode: links/junctions
-- Docker mode: managed copies (`.ductor_managed`)
-
-## Sync algorithm (`sync_skills`)
-
-1. discover skill dirs in all roots
-2. union names
-3. pick canonical source by priority (`ductor > claude > codex > gemini > grok > opencode`)
-4. mirror to other roots
-5. cleanup broken managed links
-
-## Configuration
-
-Cross-tool sync is controlled by the `skills` config block (see `config.md` &rarr; `SkillsConfig`):
-
-- `skills.sync_enabled` (default `true`): global switch. When `false`, `sync_skills` returns early and no cross-tool sync runs.
-- `skills.sync.{claude,codex,gemini,grok,opencode}` (default `true`): per-provider toggles. A disabled provider's skill dir is dropped from `_cli_skill_dirs()`, so it is neither linked into nor used as a sync source.
-
-Toggles are read live from `config.json` on each sync tick, so changes take effect within one interval without restart. Disabling a provider stops new links from being recreated; existing ductor-created links remain until shutdown cleanup or manual removal.
-
-## Docker-mode behavior
-
-When `docker_active=True`:
-
-- uses managed copies instead of links
-- updates only managed copies
-- preserves unmanaged user directories
-
-## Cleanup on shutdown
-
-`cleanup_ductor_links(paths)` removes managed links under CLI skill dirs whose targets point to managed roots.
-
-## Safety guarantees
-
-- unmanaged real directories are preserved
-- broken links are cleaned
-- hidden/system dirs are skipped
-- cross-platform link handling (incl. Windows junction fallback)
+[Bot guides](README.md) · [Workspace](workspace.md) · [Provider CLIs](cli.md)

@@ -1,59 +1,36 @@
-# logging (cross-cutting)
+# Find a failed request
 
-Context-aware logging infrastructure used by all runtime modules.
+Start with `ductor status` or `ductor service status`. For a service, follow
+`ductor service logs`. The main rotating runtime log is
+`~/.ductor/logs/agent.log`. All agents can write to the same file.
 
-## Files
+## Follow one operation
 
-- `ductor_bot/log_context.py`: `ContextVar` state (`agent_name`, `operation`, `chat_id`, `session_id`) + `ContextFilter`.
-- `ductor_bot/logging_config.py`: root logger setup (console + rotating file via queue listener).
+A line can include a context such as `[main:msg:42:abc12345]`. It identifies
+the agent, operation, chat and first eight characters of the session identifier.
+Fields without a value are omitted. Use the time and agent together when
+several conversations run concurrently.
 
-## Context Model
+| Context | Look here first |
+| --- | --- |
+| `msg`, `cb` | Incoming message or button. Check chat authorization, topic and the active provider. |
+| `task`, `ia-async` | [Delegated task](tasks.md) or response from [another agent](multiagent.md). Check who owns the task. |
+| `cron`, `hb`, `wh` | Scheduled job, heartbeat or webhook. Distinguish an execution failure from a delivery failure. |
+| `api` | [Direct client](api.md). Check authentication, then the selected chat and channel. |
 
-`ContextFilter` injects `record.ctx` into every log line as:
+## Collect a useful report
 
-```text
-[agent_name:operation:chat_id:session_id_8]
-```
+Record the bot version, transport, provider, approximate time, error category
+and a minimal reproduction with dummy data. Redact personal IDs, file paths,
+prompts, task output and credentials. Do not attach complete logs or settings.
+The diagnostic filters cover common formats and cannot recognize every secret.
 
-Missing values are omitted.
+The default level is `INFO`. Use `ductor --verbose` for a short foreground
+reproduction with the service stopped. Debug records can contain message
+content. Changing `log_level` in the configuration requires a restart.
 
-Operation codes currently used:
+[Logging setup](../../ductor_bot/logging_config.py) sends file writes through
+a queue, rotating the file at 5 MiB and keeping three backups.
+[Log context](../../ductor_bot/log_context.py) follows asynchronous tasks.
 
-- `msg`: incoming chat message (`SequentialMiddleware` / `MatrixBot`)
-- `cb`: callback query (`TelegramBot._on_callback_query` / Matrix button handler)
-- `cron`: cron execution (`CronObserver._execute_job`)
-- `hb`: heartbeat run (`HeartbeatObserver._run_for_chat`)
-- `wh`: webhook request / webhook wake dispatch
-- `api`: direct API WebSocket session/message handling (`ApiServer._session_loop`, `_route_text_message`)
-- `ia-async`: async inter-agent result processing (`TelegramBot.on_async_interagent_result`)
-- `task`: task result/question delivery paths (`TelegramBot.on_task_result`, `on_task_question`)
-
-`set_log_context()` updates the context for the current async task; child tasks inherit current context.
-
-Multi-agent note:
-
-- `AgentSupervisor` sets `agent_name` context (`main`, sub-agent name), so all agents share one log file with per-line agent attribution.
-
-## Output Sinks
-
-`setup_logging()` configures:
-
-- colored console logs (`stderr`)
-- rotating file logs in `~/.ductor/logs/agent.log` (`5MB`, `3` backups)
-
-File logging uses `QueueHandler` + `QueueListener` so file I/O does not block the event loop.
-`QueueListener` is stopped on reconfiguration and via `atexit` shutdown hook.
-
-## Runtime Control
-
-- default level is `INFO`
-- `--verbose` forces `DEBUG`
-- `config.log_level` is applied at startup when `--verbose` is not set
-- `setup_logging(..., log_dir=None)` skips file logging (console only)
-- noisy libraries are pinned to `WARNING` (`httpx`, `httpcore`, `telegram`, `telegram.ext`)
-
-## Conventions in Codebase
-
-- loggers are module-local: `logger = logging.getLogger(__name__)`
-- log calls use lazy `%` formatting (not f-strings)
-- exceptions use `logger.exception(...)` in `except` blocks
+[Bot guides](README.md) · [Runtime recovery](infra.md) · [Security](security.md)

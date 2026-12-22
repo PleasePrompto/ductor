@@ -1,48 +1,37 @@
-# cli_commands/
+# Terminal commands
 
-CLI command implementation package extracted from `__main__.py`.
+Run these commands on the bot host as the account that owns the installation.
+For Telegram commands, use [the chat guide](bot.md).
 
-## Files
+| Command | What it does |
+| --- | --- |
+| `ductor` | Starts in the foreground or launches [first-run setup](setup_wizard.md). |
+| `ductor --version`, `ductor help` | Prints the installed version or command reference. |
+| `ductor status` | Inspects local configuration, providers and running state. |
+| `ductor stop` | Stops the managed service first, then the instance identified by `bot.pid` and its configured Docker container. |
+| `ductor restart` | Stops the current instance and launches Ductor in the current terminal. |
+| `ductor upgrade` | Runs the package upgrade workflow and checks the installed version. |
+| `ductor onboarding`, `ductor reset` | Stops the bot and runs setup again. |
+| `ductor uninstall` | Starts an interactive removal workflow. Back up user data before confirming. |
 
-- `cli_commands/lifecycle.py`: `start_bot`, `stop_bot`, `cmd_restart`, `upgrade`, `uninstall`, `_re_exec_bot`
-- `cli_commands/status.py`: `print_status`, `print_usage`
-- `cli_commands/service.py`: `ductor service ...`
-- `cli_commands/docker.py`: `ductor docker ...`
-- `cli_commands/api_cmd.py`: `ductor api ...`
-- `cli_commands/agents.py`: `ductor agents ...`
-- `cli_commands/install.py`: `ductor install <extra>`
+## Manage optional features
 
-## Role in runtime
+- `ductor service` supports `install`, `status`, `start`, `stop`, `logs` and
+  `uninstall`. Use [service commands](service_management.md) to keep an
+  existing background installation under its platform supervisor.
+- `ductor agents list` shows configured assistants. `ductor agents add <name>`
+  starts interactive Telegram setup. Review [multi-agent storage](multiagent.md)
+  before `ductor agents remove <name>`.
+- `ductor install matrix`, `ductor install slack` and `ductor install api`
+  install optional Python integrations. `ductor api enable` and `ductor api disable`
+  change [direct client access](api.md).
+- `ductor docker` supports `enable`, `disable`, `rebuild`, `mounts`,
+  `mount`, `unmount`, `extras`, `extras-add` and `extras-remove`.
+  Review [container permissions](infra.md) before adding paths.
 
-`ductor_bot/__main__.py` is now a thin entrypoint:
+After an upgrade, check `ductor --version` and `ductor service status` or
+`ductor status`. The upgrade workflow distinguishes an active service, a
+foreground process and an already stopped bot. Inspect the reported outcome
+before starting another copy.
 
-- argument parsing + command dispatch
-- config helpers (`_is_configured`, `load_config`, `run_bot`)
-- imports/re-exports command handlers from `cli_commands/*`
-
-This keeps lifecycle logic testable and prevents command monolith growth.
-
-## Command groups
-
-- lifecycle: `ductor`, `stop`, `restart`, `upgrade`, `uninstall`, onboarding/reset flow
-- status/help/version: `ductor status`, `ductor help`, `ductor --version` / `-V`
-- service: install/status/start/stop/logs/uninstall wrapper for platform backends
-- docker: enable/disable/rebuild/mount/unmount/mounts/extras/extras-add/extras-remove
-- api: enable/disable direct WebSocket API block in config
-- agents: list/add/remove sub-agent entries in `agents.json`
-- install extras: `ductor install <extra>` for optional Python extras (`matrix`, `api`)
-
-## Notable behavior details
-
-- `stop_bot()` stops service first, then PID instance, then remaining ductor processes, then Docker container (if enabled).
-- `start_bot()` calls `load_config()` and starts `AgentSupervisor` via `run_bot()`.
-- `ductor agents add <name>` is an interactive Telegram-focused scaffold; Matrix sub-agents are configured via `agents.json` or the bundled agent tool scripts.
-- `ductor restart` always runs `stop_bot()` and then re-execs the current process.
-- `ductor --version` / `-V` exits immediately from `__main__.py` without touching config loading or runtime startup.
-- exit code `42` is the in-app runtime/supervisor restart signal (`/restart`, service-managed restarts), not the behavior of the CLI `ductor restart` command.
-- `status.py` currently counts errors from latest `ductor*.log`; runtime primary log file is `~/.ductor/logs/agent.log`.
-
-## Why this matters for docs
-
-When documenting CLI behavior, reference `cli_commands/*` for command internals.
-Use `__main__.py` as the dispatch map, not as the implementation source.
+[Bot guides](README.md) · [Logs](logging.md) · [Background services](service_management.md)
