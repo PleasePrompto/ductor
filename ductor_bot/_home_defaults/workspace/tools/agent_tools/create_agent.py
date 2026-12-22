@@ -21,39 +21,14 @@ import re
 import sys
 from pathlib import Path
 
-
-def _agents_path() -> Path:
-    """Resolve agents.json path (always in main agent home).
-
-    Sub-agents have DUCTOR_HOME = ~/.ductor/agents/<name>/, so we navigate
-    up to the main home. Main agent's DUCTOR_HOME points directly to ~/.ductor/.
-    """
-    import os
-
-    home = Path(os.environ.get("DUCTOR_HOME", str(Path.home() / ".ductor")))
-    direct = home / "agents.json"
-    if direct.is_file():
-        return direct
-    # Sub-agent: navigate up from agents/<name>/ to main home
-    main_home = home.parent.parent
-    main_path = main_home / "agents.json"
-    if main_path.is_file() or (main_home / "config").is_dir():
-        return main_path
-    return direct
+if __package__:
+    from ._agent_paths import agents_path, check_agent_home, is_agent_name, load_agents, save_agents
+else:
+    from _agent_paths import agents_path, check_agent_home, is_agent_name, load_agents, save_agents
 
 
 _CLAUDE_MODELS = ("haiku", "sonnet", "sonnet[1m]", "opus", "opus[1m]", "fable")
 _GROK_MODELS = ("grok-4.5", "grok-composer-2.5-fast")
-
-
-def _main_home() -> Path:
-    """Resolve the main agent's DUCTOR_HOME."""
-    import os
-
-    home = Path(os.environ.get("DUCTOR_HOME", str(Path.home() / ".ductor")))
-    if home.name != ".ductor" and (home.parent.parent / "config").is_dir():
-        return home.parent.parent
-    return home
 
 
 def _resolve_codex_model(model: str, home: Path) -> str:
@@ -129,7 +104,7 @@ def _resolve_model(provider: str | None, model: str | None) -> str | None:
     if model is None or provider is None:
         return model
 
-    home = _main_home()
+    home = agents_path().parent
 
     if provider == "claude":
         if model in _CLAUDE_MODELS:
@@ -232,9 +207,9 @@ def main() -> None:
 
     # --- Validate name ---
     name = args.name.lower().strip()
-    if not name or " " in name or name == "main":
+    if not is_agent_name(name) or " " in name or name == "main":
         print(
-            f"Error: Invalid agent name '{name}'. Must be lowercase, no spaces, not 'main'.",
+            "Error: Use one valid directory name without spaces. The name 'main' is reserved.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -328,16 +303,19 @@ def main() -> None:
                 matrix_allowed_rooms.append(rid)
 
     # --- Load existing agents ---
-    path = _agents_path()
-    agents: list[dict] = []
-    if path.is_file():
-        try:
-            agents = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            agents = []
+    path = agents_path()
+    agent_home = path.parent / "agents" / name
+    try:
+        check_agent_home(agent_home)
+    except ValueError:
+        sys.exit("Error: Invalid sub-agent home.")
+    notification_path = agent_home / "workspace" / "JOIN_NOTIFICATION.md"
+    if args.description and (notification_path.exists() or notification_path.is_symlink()):
+        sys.exit("Error: A pending join notification already exists.")
+    agents = load_agents(path)
 
     # Check for duplicate
-    if any(a.get("name") == name for a in agents):
+    if any(str(a.get("name", "")).lower() == name for a in agents):
         print(f"Error: Agent '{name}' already exists.", file=sys.stderr)
         sys.exit(1)
 
@@ -380,22 +358,19 @@ def main() -> None:
     agents.append(entry)
 
     # Write
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(agents, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    save_agents(path, agents)
 
     # Write JOIN_NOTIFICATION.md if description provided
     if args.description:
-        agent_workspace = _main_home() / "agents" / name / "workspace"
-        agent_workspace.mkdir(parents=True, exist_ok=True)
-        notification_path = agent_workspace / "JOIN_NOTIFICATION.md"
-        notification_path.write_text(args.description + "\n", encoding="utf-8")
+        notification_path.parent.mkdir(parents=True, exist_ok=True)
+        with notification_path.open("x", encoding="utf-8") as notification:
+            notification.write(args.description + "\n")
         print(f"  JOIN_NOTIFICATION.md written.")
 
     # --- Output ---
     print(f"Agent '{name}' created successfully.")
     print(f"  Transport: {transport}")
     if transport == "telegram":
-        print(f"  Token: {args.token[:8]}...")
         print(f"  Users: {user_ids}")
     else:
         print(f"  Homeserver: {args.homeserver}")

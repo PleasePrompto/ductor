@@ -6,6 +6,8 @@ import json
 import logging
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from ductor_bot.multiagent.models import SubAgentConfig
 
 logger = logging.getLogger(__name__)
@@ -34,9 +36,9 @@ class AgentRegistry:
         agents: list[SubAgentConfig] = []
         for idx, entry in enumerate(raw):
             try:
-                agents.append(SubAgentConfig(**entry))
-            except Exception:
-                logger.exception("Invalid sub-agent definition at index %d", idx)
+                agents.append(SubAgentConfig.model_validate(entry))
+            except ValidationError:
+                logger.warning("Invalid sub-agent definition at index %d", idx)
         return agents
 
 

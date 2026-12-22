@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
+from ductor_bot._home_defaults.workspace.tools.agent_tools._agent_paths import (
+    check_agent_home,
+    is_agent_name,
+)
 from ductor_bot.config import (
     AgentConfig,
     ApiConfig,
@@ -19,7 +23,7 @@ from ductor_bot.config import (
 )
 
 
-class SubAgentConfig(BaseModel):
+class SubAgentConfig(BaseModel, hide_input_in_errors=True):
     """Minimal sub-agent definition from agents.json.
 
     Only ``name`` is strictly required. Telegram agents need ``telegram_token``
@@ -68,6 +72,13 @@ class SubAgentConfig(BaseModel):
     cli_parameters: CLIParametersConfig | None = None
     user_timezone: str | None = None
 
+    @field_validator("name")
+    @classmethod
+    def _validate_agent_name(cls, name: str) -> str:
+        if not is_agent_name(name):
+            raise ValueError("Agent names must be a single portable directory name")
+        return name
+
 
 def merge_sub_agent_config(
     main: AgentConfig,
@@ -82,6 +93,8 @@ def merge_sub_agent_config(
     model/provider/reasoning_effort in a sub-agent chat, so no extra config
     layer is needed.
     """
+    check_agent_home(agent_home)
+
     # AgentConfig normalizes a nonempty transports list before selecting the
     # primary transport. Start with no inherited accounts or transport choices.
     base = main.model_dump(

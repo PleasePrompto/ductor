@@ -19,6 +19,14 @@ or [delegated task](tasks.md) usually needs less setup.
    request to each account. Use `/agent_stop coder`, `/agent_start coder`
    or `/agent_restart coder` to manage it without stopping the main bot.
 
+Use one portable directory name per assistant. Dots within a name,
+hyphens, underscores and Unicode letters are supported. Avoid path
+separators, trailing dots, control characters and reserved device names.
+Keep `agents/`, each agent home and its `workspace/` and `config/`
+directories free of links. If a previously configured name or link is
+rejected, stop the bot, back up the data and move it to a regular directory
+before correcting the entry in `agents.json`.
+
 In [operator mode](operators.md), sub-agents must use Telegram and a nonempty
 subset of the main operator IDs. Keep managed groups off their allowlists.
 File management, Git grants, the topic picker, managed guest topics and

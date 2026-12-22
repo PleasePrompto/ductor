@@ -229,6 +229,7 @@ empty = "[dim]未配置子智能体。[/dim]"
 add_hint = "[dim]使用 'ductor agents add <name>' 创建一个。[/dim]"
 
 [agents.add]
+invalid_path = "[bold red]请使用有效的智能体目录名并选择不含链接的路径。[/bold red]"
 usage = "[bold red]用法：ductor agents add <name>[/bold red]"
 reserved = "[bold red]名称 'main' 为保留名。[/bold red]"
 exists = "[bold red]智能体 '{name}' 已存在。[/bold red]"
