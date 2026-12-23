@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ductor_bot.cli.auth import check_all_auth, provider_available
+from ductor_bot.cli.codex_utils import split_codex_model_id
 from ductor_bot.cli.opencode_aliases import shorten_opencode_model_id
 from ductor_bot.config import (
     ANTIGRAVITY_MODELS_ORDERED,
@@ -748,7 +749,12 @@ def _build_codex_step(
     rows: list[list[Button]] = [
         [Button(text=alias, callback_data=f"ms:m:{alias}")] for alias in local_models
     ]
-    rows.extend([Button(text=m.display_name, callback_data=f"ms:m:{m.id}")] for m in codex_models)
+    for model in codex_models:
+        label = model.display_name or model.id
+        parts = split_codex_model_id(model.id)
+        if parts is not None:
+            label = f"{parts[0]}/{label}"
+        rows.append([Button(text=label, callback_data=f"ms:m:{model.id}")])
     rows.append([Button(text=t("model.btn_back"), callback_data="ms:b:root")])
 
     keyboard = ButtonGrid(rows=rows)

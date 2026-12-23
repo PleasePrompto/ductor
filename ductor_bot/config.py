@@ -866,7 +866,7 @@ class ModelRegistry:
         return self.provider_for(model)
 
     @staticmethod
-    def provider_for(model_id: str) -> str:
+    def provider_for(model_id: str) -> str:  # noqa: PLR0911
         """Return the provider for a model ID.
 
         Claude Code accepts both the short aliases in ``CLAUDE_MODELS`` and
@@ -889,6 +889,8 @@ class ModelRegistry:
             return "antigravity"
         if model_id in GROK_MODELS or model_id in _runtime_grok[0] or model_id.startswith("grok-"):
             return "grok"
+        if model_id.startswith("codex/"):
+            return "codex"
         # opencode model IDs always carry a "/" (<provider>/<model>) separator,
         # which no other provider's model IDs contain.
         if "/" in model_id:
