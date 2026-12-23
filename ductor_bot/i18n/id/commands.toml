@@ -20,6 +20,7 @@ diagnose = "Diagnostik sistem"
 upgrade = "Periksa pembaruan"
 restart = "Restart bot"
 
+cli = "Versi CLI provider"
 [multiagent]
 agents = "Daftar semua agen"
 agent_start = "Mulai sub-agen"

@@ -1197,7 +1197,9 @@ class TelegramBot:
 
     # -- Callbacks -------------------------------------------------------------
 
-    async def _on_callback_query(self, callback: CallbackQuery) -> None:
+    async def _on_callback_query(  # noqa: C901, PLR0911
+        self, callback: CallbackQuery
+    ) -> None:
         """Handle inline keyboard button presses.
 
         Welcome quick-start (``w:`` prefix), model selector (``ms:`` prefix),
@@ -1237,6 +1239,10 @@ class TelegramBot:
                     chat_id, msg.message_id, data, thread_id=thread_id
                 )
             return
+        if data.startswith("cli:") and not can_maintain(
+            self._config, self._agent_name, msg, callback.from_user
+        ):
+            return
         if is_maintenance_command(data) or await handle_menu_callback(
             self, msg, data, actor=callback.from_user
         ):
@@ -1273,6 +1279,12 @@ class TelegramBot:
 
         if is_model_selector_callback(data):
             await self._handle_model_selector(key, message_id, data)
+            return True
+
+        from ductor_bot.orchestrator.selectors.cli_selector import is_cli_selector_callback
+
+        if is_cli_selector_callback(data):
+            await self._handle_cli_selector(key, message_id, data)
             return True
 
         from ductor_bot.orchestrator.selectors.cron_selector import is_cron_selector_callback
@@ -1319,6 +1331,13 @@ class TelegramBot:
 
         async with self._sequential.get_lock(key.lock_key):
             resp = await handle_model_callback(self._orch, key, data)
+        await edit_selector_response(self._bot, key.chat_id, message_id, resp)
+
+    async def _handle_cli_selector(self, key: SessionKey, message_id: int, data: str) -> None:
+        """Handle provider CLI version/upgrade callbacks in-place."""
+        from ductor_bot.orchestrator.selectors.cli_selector import handle_cli_callback
+
+        resp = await handle_cli_callback(self._orch, key, data)
         await edit_selector_response(self._bot, key.chat_id, message_id, resp)
 
     async def _handle_cron_selector(self, chat_id: int, message_id: int, data: str) -> None:

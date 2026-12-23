@@ -20,6 +20,7 @@ diagnose = "系统诊断"
 upgrade = "检查更新"
 restart = "重启机器人"
 
+cli = "Provider CLI 版本"
 [multiagent]
 agents = "列出所有智能体"
 agent_start = "启动子智能体"

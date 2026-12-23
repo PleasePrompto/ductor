@@ -31,7 +31,7 @@ def is_private_operator(
 def is_maintenance_command(text: str) -> bool:
     """Cover mentions and whitespace also when text bypasses the command filter."""
     words = text.split(maxsplit=1)
-    return bool(words and words[0].partition("@")[0].lower() in {"/upgrade", "/restart"})
+    return bool(words and words[0].partition("@")[0].lower() in {"/upgrade", "/restart", "/cli"})
 
 
 def can_maintain(config: AgentConfig, agent_name: str, message: Message, user: User | None) -> bool:

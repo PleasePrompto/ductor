@@ -34,6 +34,7 @@ ORCHESTRATOR_COMMANDS: frozenset[str] = frozenset(
         "cron",
         "diagnose",
         "upgrade",
+        "cli",
         "sessions",
         "tasks",
         "reset",
