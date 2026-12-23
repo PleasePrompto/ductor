@@ -278,6 +278,20 @@ switched_while_busy = "**Model gewisseld.** Huidig proces draait nog — nieuw m
 
 # -- Cronselector ------------------------------------------------------------------
 
+pick_underlying = "Kies een {provider}-provider:"
+underlying_line = "Provider: `{underlying}`"
+select_pi = "Selecteer Pi-model:"
+btn_all_models = "Alle modellen"
+page_indicator = "Pagina {page}/{total}"
+filter_indicator = "Filter: `{query}` — {count} gevonden"
+no_match = "Geen {provider}-modellen gevonden voor `{query}`."
+no_models = "Geen {provider}-modellen beschikbaar."
+btn_prev = "« Vorige"
+btn_next = "Volgende »"
+btn_search = "Zoeken"
+btn_clear = "Filter wissen"
+btn_cancel = "Annuleren"
+search_prompt = "Typ een trefwoord om {provider}-modellen te filteren.\nOf gebruik `/model {provider} <trefwoord>`."
 [cron]
 header = "**Geplande taken**"
 empty = "Geen cronjobs geconfigureerd."

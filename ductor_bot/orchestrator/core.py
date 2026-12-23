@@ -62,6 +62,11 @@ from ductor_bot.orchestrator.memory_guard import MemoryGuard
 from ductor_bot.orchestrator.observers import ObserverManager
 from ductor_bot.orchestrator.providers import ProviderManager
 from ductor_bot.orchestrator.registry import CommandRegistry, OrchestratorResult
+from ductor_bot.orchestrator.selectors.model_selector import (
+    clear_awaiting_model_search,
+    consume_model_search,
+)
+from ductor_bot.orchestrator.selectors.models import ModelBrowserState
 from ductor_bot.security import detect_suspicious_patterns
 from ductor_bot.session import SessionKey, SessionManager
 from ductor_bot.session.manager import SessionData
@@ -146,6 +151,7 @@ class Orchestrator:
         self.topic_projects = TopicProjects(config, paths, self._sessions)
         self._named_sessions = NamedSessionRegistry(paths.named_sessions_path)
         self._process_registry = ProcessRegistry()
+        self._model_browser: dict[SessionKey, ModelBrowserState] = {}
         self._lock_pool: LockPool | None = None
         self._cli_service = CLIService(
             config=CLIServiceConfig(
@@ -412,7 +418,9 @@ class Orchestrator:
             logger.exception("Unexpected error in handle_message")
             return OrchestratorResult(text="An internal error occurred. Please try again.")
 
-    async def _route_message(self, dispatch: _MessageDispatch) -> OrchestratorResult:
+    async def _route_message(  # noqa: PLR0911
+        self, dispatch: _MessageDispatch
+    ) -> OrchestratorResult:
         result = await self._command_registry.dispatch(
             dispatch.cmd,
             self,
@@ -420,7 +428,12 @@ class Orchestrator:
             dispatch.text,
         )
         if result is not None:
+            clear_awaiting_model_search(self, dispatch.key)
             return result
+
+        search_resp = await consume_model_search(self, dispatch.key, dispatch.text)
+        if search_resp is not None:
+            return OrchestratorResult(text=search_resp.text, buttons=search_resp.buttons)
 
         await self._ensure_docker()
 

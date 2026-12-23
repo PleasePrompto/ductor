@@ -13,8 +13,10 @@ from ductor_bot.infra.version import check_pypi, get_current_version
 from ductor_bot.orchestrator.registry import OrchestratorResult
 from ductor_bot.orchestrator.selectors.cron_selector import cron_selector_start
 from ductor_bot.orchestrator.selectors.model_selector import (
+    PROVIDERS,
     effort_selector_start,
     model_selector_start,
+    show_provider_models,
     switch_model,
 )
 from ductor_bot.orchestrator.selectors.models import Button, ButtonGrid
@@ -56,14 +58,20 @@ async def cmd_status(orch: Orchestrator, key: SessionKey, _text: str) -> Orchest
 
 
 async def cmd_model(orch: Orchestrator, key: SessionKey, text: str) -> OrchestratorResult:
-    """Handle /model [name]."""
+    """Handle ``/model [provider] [keyword|model]``."""
     logger.info("Model requested")
     parts = text.split(None, 1)
-    if len(parts) < 2:
+    if len(parts) < 2 or not parts[1].strip():
         resp = await model_selector_start(orch, key)
         return OrchestratorResult(text=resp.text, buttons=resp.buttons)
-    name = parts[1].strip()
-    result_text = await switch_model(orch, key, name)
+
+    argument = parts[1].strip()
+    provider, _, query = argument.partition(" ")
+    if provider.casefold() in PROVIDERS:
+        resp = await show_provider_models(orch, key, provider.casefold(), query=query.strip())
+        return OrchestratorResult(text=resp.text, buttons=resp.buttons)
+
+    result_text = await switch_model(orch, key, argument)
     return OrchestratorResult(text=result_text)
 
 
