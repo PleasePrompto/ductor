@@ -22,6 +22,7 @@ from ductor_bot.config import (
     get_opencode_default_model,
     get_opencode_models_ordered,
     get_opencode_recent_models,
+    get_pi_models_ordered,
     update_config_file_async,
 )
 from ductor_bot.i18n import t
@@ -220,7 +221,7 @@ def is_model_selector_callback(data: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-async def model_selector_start(
+async def model_selector_start(  # noqa: C901
     orch: Orchestrator,
     key: SessionKey,
 ) -> SelectorResponse:
@@ -269,6 +270,8 @@ async def model_selector_start(
         buttons.append(Button(text="OPENCODE", callback_data="ms:p:opencode"))
     if "omp" in authed:
         buttons.append(Button(text="OH MY PI", callback_data="ms:p:omp"))
+    if "pi" in authed:
+        buttons.append(Button(text="PI", callback_data="ms:p:pi"))
 
     provider_rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
     keyboard = ButtonGrid(rows=provider_rows)
@@ -538,7 +541,7 @@ async def switch_model(
             # Codex and Claude both use reasoning_effort — only drop it when
             # switching to a provider that has no notion of effort.
             if (
-                new_provider not in {"codex", "claude", "grok"}
+                new_provider not in {"codex", "claude", "grok", "pi"}
                 and "reasoning_effort" not in registry_updates
             ):
                 registry_updates["reasoning_effort"] = None
@@ -584,7 +587,7 @@ async def _status_line(orch: Orchestrator, key: SessionKey) -> str:
         model, provider = orch.resolve_runtime_target(orch._config.model)
         effort = orch._config.reasoning_effort
 
-    if provider in ("codex", "claude", "grok") and effort and effort != "default":
+    if provider in ("codex", "claude", "grok", "pi") and effort and effort != "default":
         current = (
             f"{t('model.header')}\n{t('model.current_with_effort', model=model, effort=effort)}"
         )
@@ -607,7 +610,7 @@ async def _build_model_step(
     omp_models: tuple[str, ...] = (),
 ) -> SelectorResponse:
     """Build the model selection keyboard for a provider."""
-    if provider in ("claude", "grok", "omp"):
+    if provider in ("claude", "grok", "omp", "pi"):
         if provider == "claude":
             buttons = [
                 Button(text=m.upper(), callback_data=f"ms:m:{m}") for m in CLAUDE_MODELS_ORDERED
@@ -616,6 +619,12 @@ async def _build_model_step(
         elif provider == "omp":
             buttons = [Button(text=m, callback_data=f"ms:m:{m}") for m in omp_models]
             prompt = t("model.select_omp")
+        elif provider == "pi":
+            buttons = [
+                Button(text=m.removeprefix("pi/"), callback_data=f"ms:m:{m}")
+                for m in get_pi_models_ordered()
+            ]
+            prompt = t("model.select_pi")
         else:
             buttons = [Button(text=m, callback_data=f"ms:m:{m}") for m in get_grok_models_ordered()]
             prompt = t("model.select_grok")

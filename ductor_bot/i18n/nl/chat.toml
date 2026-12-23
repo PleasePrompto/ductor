@@ -278,6 +278,7 @@ switched_while_busy = "**Model gewisseld.** Huidig proces draait nog — nieuw m
 
 # -- Cronselector ------------------------------------------------------------------
 
+select_pi = "Selecteer Pi-model:"
 [cron]
 header = "**Geplande taken**"
 empty = "Geen cronjobs geconfigureerd."
@@ -486,6 +487,9 @@ explicit = "`/session @provider model <prompt>` — expliciet"
 
 # -- Bestandsbrowser ---------------------------------------------------------------
 
+pi_single = "`/session <prompt>` — draait op Pi"
+pi_model = "`/session @pi <model> <prompt>` — specifiek model"
+pi_multi = "`/session @pi <prompt>` — Pi"
 [file_browser]
 header = "**Bestandsbrowser**"
 directory_not_found = "Map niet gevonden."

@@ -278,6 +278,7 @@ switched_while_busy = "**Modèle changé.** Le processus en cours continue — l
 
 # -- Sélecteur cron ------------------------------------------------------------
 
+select_pi = "Choisis un modèle Pi :"
 [cron]
 header = "**Tâches planifiées**"
 empty = "Aucun cron job configuré."
@@ -486,6 +487,9 @@ explicit = "`/session @provider model <prompt>` — explicite"
 
 # -- Explorateur de fichiers ---------------------------------------------------
 
+pi_single = "`/session <prompt>` — tourne sur Pi"
+pi_model = "`/session @pi <model> <prompt>` — modèle spécifique"
+pi_multi = "`/session @pi <prompt>` — Pi"
 [file_browser]
 header = "**Explorateur de fichiers**"
 directory_not_found = "Répertoire introuvable."

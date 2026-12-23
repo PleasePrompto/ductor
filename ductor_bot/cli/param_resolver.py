@@ -20,7 +20,7 @@ from ductor_bot.config import (
 )
 
 _TASK_PROVIDERS: frozenset[str] = frozenset(
-    {"claude", "codex", "gemini", "grok", "opencode", "omp", "antigravity"}
+    {"claude", "codex", "gemini", "grok", "opencode", "omp", "antigravity", "pi"}
 )
 
 
@@ -229,7 +229,7 @@ def _validate_task_model(provider: str, model: str, codex_cache: CodexModelCache
             raise DuctorError(msg)
     elif provider == "gemini":
         _validate_gemini_model(model)
-    elif provider in {"grok", "antigravity", "opencode"}:
+    elif provider in {"grok", "antigravity", "opencode", "pi"}:
         _validate_discovered_model(provider, model)
     else:  # Codex is the remaining validated task provider.
         if codex_cache is None:
@@ -265,3 +265,9 @@ def _validate_discovered_model(provider: str, model: str) -> None:
                 "or a <provider>/<model> ID"
             )
             raise DuctorError(msg)
+    elif provider == "pi":
+        from ductor_bot.config import get_pi_models
+
+        known_pi = get_pi_models()
+        if known_pi and model not in known_pi:
+            raise DuctorError(f"Invalid Pi model: {model}")

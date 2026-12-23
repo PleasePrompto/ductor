@@ -46,6 +46,7 @@ class RulesSelector:
         gemini_result = auth.get("gemini")
         grok_result = auth.get("grok")
         opencode_result = auth.get("opencode")
+        pi_result = auth.get("pi")
 
         self._claude_authenticated = (
             claude_result.status == AuthStatus.AUTHENTICATED if claude_result else False
@@ -62,11 +63,19 @@ class RulesSelector:
         self._opencode_authenticated = (
             opencode_result.status == AuthStatus.AUTHENTICATED if opencode_result else False
         )
+        self._pi_authenticated = (
+            pi_result.status == AuthStatus.AUTHENTICATED if pi_result else False
+        )
 
     @property
     def _agents_md_needed(self) -> bool:
-        """AGENTS.md is shared by Codex, Grok Build, and opencode."""
-        return self._codex_authenticated or self._grok_authenticated or self._opencode_authenticated
+        """AGENTS.md is shared by Codex, Grok Build, opencode, and Pi."""
+        return (
+            self._codex_authenticated
+            or self._grok_authenticated
+            or self._opencode_authenticated
+            or self._pi_authenticated
+        )
 
     @property
     def _authenticated_count(self) -> int:
@@ -78,6 +87,7 @@ class RulesSelector:
                 self._gemini_authenticated,
                 self._grok_authenticated,
                 self._opencode_authenticated,
+                self._pi_authenticated,
             )
         )
 
@@ -94,7 +104,12 @@ class RulesSelector:
         """
         if self._authenticated_count >= 2:
             return "all-clis"
-        if self._codex_authenticated or self._grok_authenticated or self._opencode_authenticated:
+        if (
+            self._codex_authenticated
+            or self._grok_authenticated
+            or self._opencode_authenticated
+            or self._pi_authenticated
+        ):
             return "codex-only"
         if self._gemini_authenticated:
             return "gemini-only"
@@ -160,13 +175,14 @@ class RulesSelector:
         """
         variant = self.get_variant_suffix()
         logger.info(
-            "Deploying rule files (variant: %s, claude=%s, codex=%s, gemini=%s, grok=%s, opencode=%s)",
+            "Deploying rule files (variant: %s, claude=%s, codex=%s, gemini=%s, grok=%s, opencode=%s, pi=%s)",
             variant,
             self._claude_authenticated,
             self._codex_authenticated,
             self._gemini_authenticated,
             self._grok_authenticated,
             self._opencode_authenticated,
+            self._pi_authenticated,
         )
 
         template_dirs = self.discover_template_directories()
@@ -216,13 +232,14 @@ class RulesSelector:
                 logger.exception("Failed to deploy %s", template)
 
         logger.info(
-            "Deployed %d rule files (Claude=%s, Codex=%s, Gemini=%s, Grok=%s, OpenCode=%s)",
+            "Deployed %d rule files (Claude=%s, Codex=%s, Gemini=%s, Grok=%s, OpenCode=%s, Pi=%s)",
             deployed_count,
             self._claude_authenticated,
             self._codex_authenticated,
             self._gemini_authenticated,
             self._grok_authenticated,
             self._opencode_authenticated,
+            self._pi_authenticated,
         )
 
         # Cleanup: Remove stale files that don't match current auth status
@@ -233,13 +250,13 @@ class RulesSelector:
 
         Removes CLAUDE.md, AGENTS.md, or GEMINI.md files for providers
         that are not currently authenticated. AGENTS.md is kept while any of
-        Codex, Grok, or opencode is authenticated.
+        Codex, Grok, opencode, or Pi is authenticated.
         """
         stale: list[tuple[str, str]] = []
         if not self._claude_authenticated:
             stale.append(("CLAUDE.md", "Claude"))
         if not self._agents_md_needed:
-            stale.append(("AGENTS.md", "Codex/Grok/OpenCode"))
+            stale.append(("AGENTS.md", "Codex/Grok/OpenCode/Pi"))
         if not self._gemini_authenticated:
             stale.append(("GEMINI.md", "Gemini"))
 

@@ -319,7 +319,7 @@ class DockerManager:
     async def _remove_container(self, name: str) -> None:
         await self._exec("docker", "rm", "-f", name)
 
-    def _provider_mount_flags(self) -> list[str]:
+    def _provider_mount_flags(self) -> list[str]:  # noqa: C901
         """Only mount existing provider homes and explicitly enabled caches."""
         cmd: list[str] = []
         home = Path.home()
@@ -338,6 +338,8 @@ class DockerManager:
                 auth_dirs.append((source, f"{container_home}/{default}/opencode", "rw"))
         if self._config.mount_grok_home:
             auth_dirs.append((home / ".grok", f"{container_home}/.grok", "rw"))
+        if self._config.mount_pi_home:
+            auth_dirs.append((home / ".pi", f"{container_home}/.pi", "rw"))
 
         # Optional: mount host cache dir for browser profiles & binaries.
         # Disabled by default -- exposes host cache to the sandbox.

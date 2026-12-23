@@ -37,6 +37,10 @@ def create_cli(config: CLIConfig) -> BaseCLI:
         from ductor_bot.cli.opencode_provider import OpencodeCLI
 
         implementation = OpencodeCLI
+    elif config.provider == "pi":
+        from ductor_bot.cli.pi_provider import PiCLI
+
+        implementation = PiCLI
     elif config.provider == "claude":
         from ductor_bot.cli.claude_provider import ClaudeCodeCLI
 

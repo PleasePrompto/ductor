@@ -39,7 +39,9 @@ _SKIP_DIRS: frozenset[str] = frozenset(
 
 _SKILL_SYNC_INTERVAL = 30.0
 _MANAGED_MARKER = ".ductor_managed"
-_SYNCABLE_PROVIDERS: frozenset[str] = frozenset({"claude", "codex", "gemini", "grok", "opencode"})
+_SYNCABLE_PROVIDERS: frozenset[str] = frozenset(
+    {"claude", "codex", "gemini", "grok", "opencode", "pi"}
+)
 
 
 def _load_skill_sync_config(config_path: Path) -> tuple[bool, frozenset[str]]:
@@ -158,6 +160,12 @@ def _cli_skill_dirs(enabled_providers: frozenset[str] | None = None) -> dict[str
             "opencode",
             lambda: (
                 Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "opencode"
+            ),
+        ),
+        (
+            "pi",
+            lambda: Path(
+                os.environ.get("PI_CODING_AGENT_DIR", str(Path.home() / ".pi" / "agent"))
             ),
         ),
     )
@@ -406,7 +414,7 @@ def sync_skills(paths: DuctorPaths, *, docker_active: bool = False) -> None:
         all_names.update(reg.keys())
 
     # Priority order: ductor > claude > codex > gemini > grok > opencode
-    priority = ("ductor", "claude", "codex", "gemini", "grok", "opencode")
+    priority = ("ductor", "claude", "codex", "gemini", "grok", "opencode", "pi")
     for skill_name in sorted(all_names):
         canonical = _resolve_canonical(
             skill_name,

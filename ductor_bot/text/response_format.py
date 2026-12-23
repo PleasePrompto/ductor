@@ -108,6 +108,7 @@ def new_session_text(provider: str) -> str:
         "grok": "Grok Build",
         "opencode": "OpenCode",
         "omp": "Oh My Pi",
+        "pi": "Pi",
     }.get(provider.lower(), provider)
     return fmt(
         t("session.reset_header"),

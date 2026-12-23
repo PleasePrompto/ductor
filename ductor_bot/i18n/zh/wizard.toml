@@ -25,6 +25,8 @@ antigravity_check_failed = "[yellow]Antigravity 认证检查出错：{error}。�
 opencode_check_failed = "[yellow]OpenCode 认证检查出错：{error}。已跳过。[/yellow]"
 grok_check_failed = "[yellow]Grok 认证检查出错：{error}。已跳过。[/yellow]"
 
+pi = "  Pi coding agent   {status}"
+pi_check_failed = "[yellow]Pi 认证检查失败：{error}。已跳过。[/yellow]"
 [disclaimer]
 title = "[bold yellow]免责声明[/bold yellow]"
 body = """\

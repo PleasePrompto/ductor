@@ -243,6 +243,10 @@ def test_check_clis_survives_codex_exception() -> None:
             "ductor_bot.cli.init_wizard.check_opencode_auth",
             return_value=AuthResult("opencode", AuthStatus.NOT_FOUND),
         ),
+        patch(
+            "ductor_bot.cli.init_wizard.check_pi_auth",
+            return_value=AuthResult("pi", AuthStatus.NOT_FOUND),
+        ),
     ):
         # Must NOT raise SystemExit.
         _check_clis(console)
@@ -281,6 +285,10 @@ def test_check_clis_aborts_when_all_fail_or_unauthenticated() -> None:
             "ductor_bot.cli.init_wizard.check_opencode_auth",
             return_value=AuthResult("opencode", AuthStatus.NOT_FOUND),
         ),
+        patch(
+            "ductor_bot.cli.init_wizard.check_pi_auth",
+            return_value=AuthResult("pi", AuthStatus.NOT_FOUND),
+        ),
         pytest.raises(SystemExit),
     ):
         _check_clis(console)
@@ -313,6 +321,10 @@ def test_check_clis_continues_when_only_claude_authed() -> None:
         patch(
             "ductor_bot.cli.init_wizard.check_opencode_auth",
             return_value=AuthResult("opencode", AuthStatus.NOT_FOUND),
+        ),
+        patch(
+            "ductor_bot.cli.init_wizard.check_pi_auth",
+            return_value=AuthResult("pi", AuthStatus.NOT_FOUND),
         ),
     ):
         # Returns None; does not raise SystemExit.

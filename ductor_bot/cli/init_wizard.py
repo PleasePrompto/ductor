@@ -27,6 +27,7 @@ from ductor_bot.cli.auth import (
     check_gemini_auth,
     check_grok_auth,
     check_opencode_auth,
+    check_pi_auth,
 )
 from ductor_bot.config import DEFAULT_EMPTY_GEMINI_API_KEY, AgentConfig, deep_merge_config
 from ductor_bot.i18n import t_rich
@@ -120,6 +121,7 @@ def _check_clis(console: Console) -> None:
         ("antigravity", check_antigravity_auth),
         ("grok", check_grok_auth),
         ("opencode", check_opencode_auth),
+        ("pi", check_pi_auth),
     )
     for name, fn in probes:
         try:

@@ -25,6 +25,7 @@ from ductor_bot.cli.gemini_cache_observer import GeminiCacheObserver
 from ductor_bot.cli.grok_cache_observer import GrokCacheObserver
 from ductor_bot.cli.model_cache import BaseModelCacheObserver
 from ductor_bot.cli.opencode_cache_observer import OpencodeCacheObserver
+from ductor_bot.cli.pi_cache_observer import PiCacheObserver
 from ductor_bot.cli.service import CLIService
 from ductor_bot.config import (
     AgentConfig,
@@ -32,6 +33,7 @@ from ductor_bot.config import (
     get_gemini_models,
     get_grok_models,
     get_opencode_models,
+    get_pi_models,
 )
 from ductor_bot.config_reload import ConfigReloader
 from ductor_bot.cron.manager import CronManager
@@ -75,6 +77,7 @@ class ObserverManager:
         self.antigravity_cache_obs: AntigravityCacheObserver | None = None
         self.grok_cache_obs: GrokCacheObserver | None = None
         self.opencode_cache_obs: OpencodeCacheObserver | None = None
+        self.pi_cache_obs: PiCacheObserver | None = None
 
         self._config_reloader: ConfigReloader | None = None
         self._rule_sync_task: asyncio.Task[None] | None = None
@@ -82,7 +85,7 @@ class ObserverManager:
 
     # -- Model cache initialization -------------------------------------------
 
-    async def init_model_caches(
+    async def init_model_caches(  # noqa: PLR0913
         self,
         *,
         installed_providers: frozenset[str],
@@ -90,6 +93,7 @@ class ObserverManager:
         on_antigravity_refresh: Callable[[tuple[str, ...]], None],
         on_grok_refresh: Callable[[tuple[str, ...]], None],
         on_opencode_refresh: Callable[[tuple[str, ...]], None],
+        on_pi_refresh: Callable[[tuple[str, ...]], None],
     ) -> CodexModelCache:
         """Start opencode, Gemini, Antigravity, Grok, and Codex cache observers.
 
@@ -125,6 +129,13 @@ class ObserverManager:
             OpencodeCacheObserver,
             on_opencode_refresh,
             lambda: not get_opencode_models(),
+        )
+        await self._start_optional_cache_observer(
+            "pi",
+            installed_providers,
+            PiCacheObserver,
+            on_pi_refresh,
+            lambda: not get_pi_models(),
         )
 
         codex_cache: CodexModelCache | None = None
@@ -237,6 +248,7 @@ class ObserverManager:
             "antigravity_cache_obs",
             "grok_cache_obs",
             "opencode_cache_obs",
+            "pi_cache_obs",
         )
         for attr in cache_observer_attrs:
             observer = getattr(self, attr)
